@@ -12,7 +12,20 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - **Personal study** and **Notebook** entries use the full-screen writer for longer writing. Personal study's application and next question sit under the writer, with **Save to Questions**.
 - One formatting bar works in every text box and the writer: bold, headings, bullets, numbers, checklists, quotes, indent/outdent and web links. Notes stay as portable plain text; **Read note** shows the formatting.
 - **Connected thoughts** links entries and shows incoming links. **Search everything** (or Ctrl/Cmd+K) searches daily studies, library entries, weekly/monthly notes, ministry notes, and quiz results.
+- The week across the top of Today shows each day: gold when all three sections are done, outlined when some are. Tap a day to open it; the arrows move a week at a time.
 - Streaks and daily completion tracking are shown by default; either can be turned off in Settings.
+
+## Progress and review
+
+- **Progress** opens with **Quiz me** and **Review verses**, then the year (a square for every day), Bible reading, books, meetings, Family Worship and ministry. Month and History are there too.
+- A question you missed in a quiz comes back 3 days later, then 7, then 14 as you get it right. This is worked out from the saved quizzes, so nothing else is stored. Today shows one line only when a verse or question is ready.
+- Once a book has notes, it can be chosen for a quiz. Flashcards work without AI.
+
+## Books
+
+- **Library, Books, Add book**: choose a publication's EPUB, or type a title and how many chapters it has. Each chapter can be checked off and has boxes for what you learned, key scriptures, how to apply it and a question to look into.
+- Only the title and the list of chapters are read from an EPUB and saved. The book's text is never stored, uploaded or added to this repository.
+- Books are saved in the `books` collection and each chapter's notes in `lessons`; both are private to the account, included in backups and found by search. Finishing a chapter also checks off Personal study for the day.
 
 ## Daily text, reading and display
 
@@ -27,7 +40,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 - Bible reading asks questions that fit the kind of book (accounts, law, poetry and wisdom, prophecy, letters), starting with a one-sentence summary; on a busy day that line is enough and the rest folds behind "Go deeper".
 - `intros.js` holds book and section introductions (Genesis to Deuteronomy so far), written for this app in its own words from jw.org, the Watchtower Online Library and the Study Bible, without spoilers. They show when a new book or section starts, with links to the Study Bible and the book's introduction video.
-- Library: Notebook, Scriptures (every scripture written anywhere in the app, by book and chapter, plus the Treasury), Follow-up (Questions and Prayer) and Read-through. Meeting notes open from the Week tab; Trash from Settings. Scriptures typed in a note show underneath as JW Library links.
+- Library: Books, Notebook, Scriptures (every scripture written anywhere in the app, by book and chapter, plus the Treasury), Follow-up (Questions and Prayer) and Read-through. Meeting notes open from the Week tab; Trash from Settings. Scriptures typed in a note show underneath as JW Library links.
 - Same-day edits from different devices are merged section by section instead of overwriting each other.
 - Settings: an optional privacy PIN (only while signed in, so it can be reset), an iPhone Shortcuts reminder guide, and daily text books saved privately to the signed-in account.
 - `.github/workflows/tests.yml` runs the syntax checks, storage tests and browser tests on every push.
