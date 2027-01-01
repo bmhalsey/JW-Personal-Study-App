@@ -5,8 +5,8 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Study Log</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#F2F5F4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0E1618" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#125450" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#123F3C" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Study Log">
@@ -14,17 +14,20 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Source+Sans+3:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <style>
-/* Layout: one phone-width column. Wordmark and sync status, a three-number streak strip, a four-part switch (Today / Week / Library / Review), then the active view. */
+/* Layout: a teal band across the top (title, status, tools and, on Today, the week), the active view, and the five sections along the bottom. Computers move the sections to the left side. */
 :root{
-  --bg:#F2F5F4; --surface:#FFFFFF; --sunken:#E5ECEA; --fg:#14262B; --muted:#55696D;
-  --line:#D3DDDB; --line-strong:#7C9390;
-  --accent:#1D6B68; --accent-fg:#FFFFFF; --gold:#8F5609; --danger:#B3362B;
-  --heat1:#BFDCD9; --heat2:#7DB9B3; --shadow:rgba(20,38,43,.14);
-  --font-display:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif;
-  --font-body:'Source Sans 3','Segoe UI',system-ui,sans-serif;
-  --radius:10px;
+  --bg:#FFFFFF; --surface:#EEF5F3; --sunken:#DFEBE8; --fg:#14262B; --muted:#4C6165;
+  --line:#D5E0DE; --line-strong:#6F8985;
+  --accent:#125450; --accent-fg:#FFFFFF; --gold:#855006; --danger:#B3362B;
+  --heat0:#DCE7E5; --heat1:#B5D8D3; --heat2:#62A79F; --shadow:rgba(20,38,43,.14);
+  /* the teal band, and the warm gold used for the daily text and the one thing to do next */
+  --band:#125450; --band-deep:#0D403D; --on-band:#FFFFFF; --on-band-soft:#D6E8E5;
+  --sun:#FFD98A; --on-sun:#14262B; --suncard:#FFD98A; --suncard-soft:#FFF4DA; --on-suncard:#14262B; --suncard-muted:#4F4727;
+  --font-display:Figtree,'Segoe UI',system-ui,sans-serif;
+  --font-body:Figtree,'Segoe UI',system-ui,sans-serif;
+  --radius:18px;
   color-scheme:light dark;
 }
 /* Dark colors: used when the phone is in dark mode, unless Settings says Light,
@@ -35,7 +38,9 @@
     --bg:#0E1618; --surface:#162226; --sunken:#1F3035; --fg:#E3ECEA; --muted:#A3B5B8;
     --line:#34484E; --line-strong:#6C868B;
     --accent:#5CC7BE; --accent-fg:#06201F; --gold:#E9BC62; --danger:#F08A80;
-    --heat1:#1F4A48; --heat2:#2A706B; --shadow:rgba(0,0,0,.5);
+    --heat0:#24363B; --heat1:#1F4A48; --heat2:#2A706B; --shadow:rgba(0,0,0,.5);
+    --band:#123F3C; --band-deep:#0B2C2A; --on-band-soft:#BFD9D5;
+    --sun:#F0C66B; --suncard:#3B3016; --suncard-soft:#4C3F20; --on-suncard:#FBEBC8; --suncard-muted:#DCC99B;
     color-scheme:dark;
   }
 }
@@ -43,7 +48,9 @@
   --bg:#0E1618; --surface:#162226; --sunken:#1F3035; --fg:#E3ECEA; --muted:#A3B5B8;
   --line:#34484E; --line-strong:#6C868B;
   --accent:#5CC7BE; --accent-fg:#06201F; --gold:#E9BC62; --danger:#F08A80;
-  --heat1:#1F4A48; --heat2:#2A706B; --shadow:rgba(0,0,0,.5);
+  --heat0:#24363B; --heat1:#1F4A48; --heat2:#2A706B; --shadow:rgba(0,0,0,.5);
+    --band:#123F3C; --band-deep:#0B2C2A; --on-band-soft:#BFD9D5;
+    --sun:#F0C66B; --suncard:#3B3016; --suncard-soft:#4C3F20; --on-suncard:#FBEBC8; --suncard-muted:#DCC99B;
   color-scheme:dark;
 }
 :root[data-theme="light"]{color-scheme:light}
@@ -51,8 +58,8 @@ html{background:var(--bg)}
 body{
   margin:0; background:var(--bg); color:var(--fg);
   font-family:var(--font-body); font-size:16px; line-height:1.45;
-  padding-top:max(16px,env(safe-area-inset-top,0px));
-  padding-bottom:max(56px,env(safe-area-inset-bottom,0px));
+  padding-top:0;
+  padding-bottom:calc(96px + env(safe-area-inset-bottom,0px));
   padding-left:max(16px,env(safe-area-inset-left,0px));
   padding-right:max(16px,env(safe-area-inset-right,0px));
 }
@@ -64,13 +71,39 @@ button,input,textarea,select{font-family:inherit}
 .wrap{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 .wrap>*{min-width:0}
 
-.mast{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
-.brand{margin:0;font:600 13px/1 var(--font-body);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.status{margin:0;font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center;white-space:nowrap;min-width:0}
-#statusText{overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+/* the band is as wide as the screen; its border image fills the space outside the column */
+.mast{display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top,0px)) 0 16px;background:var(--band);color:var(--on-band);border-image:conic-gradient(var(--band) 0 0) fill 0//0 100vmax}
+.mast-top{display:flex;align-items:center;gap:8px}
+.mast-top h1{flex:1;min-width:0;margin:0;font:800 25px/1.1 var(--font-display);letter-spacing:-.01em}
+.mast-btns{display:flex;gap:6px;flex:none}
+.round{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--band-deep);color:var(--on-band);cursor:pointer}
+.round.gold{background:var(--sun);color:var(--on-sun)}
+.mast :focus-visible{outline-color:var(--sun)}
+.mast-sub{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin-top:-6px}
+.mast .progress{margin:0;font-size:15px;color:var(--on-band)}
+.status{margin:0;font-size:13px;color:var(--on-band-soft);display:flex;gap:8px;align-items:center;min-width:0}
+.status.err{color:var(--sun);font-weight:600}
+.mast .link{color:var(--on-band)}
+.mast .note{background:var(--band-deep);color:var(--on-band)}
+body:not([data-tab="today"]) .mast .progress,body:not([data-tab="today"]) #dayStrip,body:not([data-tab="today"]) .mast .jump,body:not([data-tab="review"]) #mastStats{display:none}
+/* the week on Today: a day is gold when all three are done */
+.daystrip{display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:end;gap:2px;margin-inline:-8px}
+.stripnav{height:44px;padding:0;border:0;background:none;color:var(--on-band);display:grid;place-items:center;cursor:pointer}
+.stripnav:disabled{opacity:.35;cursor:default}
+.stripdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.sday{display:flex;flex-direction:column;align-items:center;gap:5px;min-height:60px;padding:0;border:0;background:none;color:var(--on-band-soft);font:500 13px/1.2 var(--font-body);cursor:pointer}
+.sday:disabled{cursor:default}
+.sday b{width:36px;height:36px;display:grid;place-items:center;box-sizing:border-box;border-radius:50%;border:2px solid transparent;background:var(--band-deep);color:var(--on-band);font-size:15px}
+.sday.some b{border-color:var(--sun)}
+.sday.full b{background:var(--sun);color:var(--on-sun)}
+.sday:disabled b{color:var(--on-band-soft)}
+.sday[aria-pressed="true"]{color:var(--on-band);font-weight:700}
+.sday[aria-pressed="true"] b{box-shadow:0 0 0 2px var(--band),0 0 0 4px var(--on-band)}
+.mstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mstats div{display:flex;flex-direction:column;gap:3px;font-size:14px;color:var(--on-band-soft)}
+.mstats b{font:800 30px/1 var(--font-display);color:var(--on-band);font-variant-numeric:tabular-nums}
 /* stop phones from adjusting text size when the keyboard opens */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-.status.err{color:var(--danger)}
 .link{background:none;border:0;padding:4px 0;min-height:32px;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}
 
 .cap{margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
@@ -81,9 +114,14 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .streak.on b{color:var(--gold)}
 .streak span{font-size:13px;color:var(--muted)}
 
-.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
-.tabs button{position:relative;border:0;background:transparent;color:var(--muted);font:600 14px var(--font-body);min-height:44px;padding:8px 4px;border-radius:9px;cursor:pointer}
-.tabs button[aria-current="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 3px var(--shadow)}
+/* the five sections: along the bottom on phones and tablets */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+.tabs button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;padding:0;border:0;background:none;color:var(--muted);font:500 12px/1.2 var(--font-body);cursor:pointer}
+.tabs svg{box-sizing:content-box;padding:3px 16px;border-radius:99px}
+.tabs button[aria-current="true"]{color:var(--accent);font-weight:700}
+.tabs button[aria-current="true"] svg{background:var(--sun);color:var(--on-sun)}
+/* out of the way while the phone's keyboard is open */
+@media (pointer:coarse) and (max-width:999px){body:has(textarea:focus,input[type=text]:focus,input[type=search]:focus,input[type=password]:focus) .tabs{display:none}}
 
 .view{display:flex;flex-direction:column;gap:16px}
 .view>*{min-width:0}
@@ -104,25 +142,30 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .icon:disabled{opacity:.35;cursor:default}
 .jump{margin:-8px 0 0;text-align:center}
 
-.progress{display:flex;flex-direction:column;gap:8px}
-.segs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.seg{height:6px;border-radius:3px;background:var(--sunken)}
-.seg.on{background:var(--accent)}
-.progress p{margin:0;font-size:14px;color:var(--muted)}
-
 #habits{display:flex;flex-direction:column;gap:12px}
-.habit{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
-.habit-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px}
-.check{width:44px;height:44px;border-radius:12px;border:2px solid var(--line-strong);background:transparent;color:transparent;display:grid;place-items:center;cursor:pointer;padding:0}
+.habit{background:var(--surface);border-radius:20px;overflow:clip}
+.habit-head{display:flex;gap:12px;align-items:center;padding:14px 18px 12px}
+.check{position:relative;order:3;flex:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--line-strong);background:var(--bg);color:transparent;display:grid;place-items:center;cursor:pointer;padding:0}
+.check::after{content:'';position:absolute;inset:-8px}
 .check[aria-checked="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.habit-extra{display:flex;flex-direction:column;gap:10px;padding:0 18px 14px}
+.habit-extra:empty,.habit-extra>:empty{display:none}
+/* the daily text is the warm card */
+#habit-text{--surface:var(--suncard);--bg:var(--suncard-soft);--sunken:var(--suncard-soft);--fg:var(--on-suncard);--muted:var(--suncard-muted);--line:transparent;background:var(--suncard);color:var(--fg)}
+#habit-text .habit-details{border-top:0}
+#habit-text .scripbox{padding:0;background:none}
+.nextbook{display:flex;align-items:center;gap:12px}
+.nextbook>div{flex:1;min-width:0}.nextbook b{display:block;line-height:1.25;font-weight:600}.nextbook .hint{margin-top:2px}
+.nudge{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:16px;background:var(--surface)}
+.nudge p{flex:1;margin:0;font-weight:600}
 .habit-title{min-width:0}
-.habit-title h3{margin:0;font:600 18px/1.2 var(--font-display)}
+.habit-title h3{margin:0;font:700 19px/1.2 var(--font-display)}
 .habit-sum{margin:2px 0 0;font-size:14px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .habit-sum.none{color:var(--muted)}
 .toggle{display:flex;align-items:center;gap:4px;min-height:44px;padding:0 4px;border:0;background:none;color:var(--accent);font:600 14px var(--font-body);cursor:pointer}
 .toggle svg{transition:transform .15s}
 .toggle.open svg{transform:rotate(180deg)}
-.habit-body{display:flex;flex-direction:column;gap:14px;padding:4px 12px 16px}
+.habit-body{display:flex;flex-direction:column;gap:14px;padding:4px 18px 18px}
 
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{font-size:14px;font-weight:600;letter-spacing:.01em;color:var(--fg)}
@@ -139,7 +182,7 @@ textarea.tall{min-height:280px}
 .checkrow input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--accent);flex:none}
 .checkrow label{font-size:16px;color:var(--fg)}
 
-.btn{min-height:44px;padding:0 16px;border:1px solid transparent;border-radius:10px;background:var(--accent);color:var(--accent-fg);font:600 15px var(--font-body);cursor:pointer}
+.btn{min-height:44px;padding:0 16px;border:1px solid transparent;border-radius:99px;background:var(--accent);color:var(--accent-fg);font:700 15px var(--font-body);cursor:pointer}
 .btn.ghost{background:transparent;color:var(--accent);border-color:var(--line-strong)}
 .btn.danger{background:transparent;color:var(--danger);border-color:var(--danger)}
 .btn:disabled{opacity:.5;cursor:default}
@@ -303,7 +346,7 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .chrow{display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--line)}
 .chrow input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--accent)}
 .chrow label{flex:1;font-size:16px}
-.chrow .reflink{min-height:34px}
+.chrow .reflink{min-height:36px;align-self:center}
 
 /* read-through: finish date */
 .rtcard{display:flex;flex-direction:column;gap:10px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
@@ -385,7 +428,7 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .scrsnip{font-size:15px;overflow-wrap:anywhere}
 .refchips{display:flex;flex-wrap:wrap;gap:6px}
 /* groups */
-.tabs .badge{position:absolute;top:3px;right:4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--gold);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
+.tabs .badge{position:absolute;top:2px;left:calc(50% + 8px);min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--gold);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
 .ghead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .ghead .sect{margin:0}
 .gintro{margin:-4px 0 0}
@@ -461,7 +504,6 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .nstate.on{color:var(--accent)}
 .nrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .checkrow label small{display:block}
-@media (max-width:420px){.tabs button{font-size:13px;padding:8px 2px}}
 .pathpick{display:flex;flex-direction:column;gap:6px}
 .pathpick .hint{margin:0}
 .topicwrap{display:flex;flex-direction:column;gap:12px}
@@ -475,9 +517,6 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .memread{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 @media (min-width:1000px){.topics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .refchip{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:999px;background:var(--sunken);color:var(--accent);font-size:13px;font-weight:600;text-decoration:none}
-
-/* numbered routine on Today */
-.stepn{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;border-radius:50%;border:2px solid var(--line-strong);font:700 12px var(--font-body);color:var(--muted);vertical-align:2px}
 
 /* privacy lock */
 body.locked .wrap{visibility:hidden}
@@ -493,13 +532,15 @@ body.locked .wrap{visibility:hidden}
 .lockkey.del{border:0;background:transparent;color:var(--muted);font-size:24px}
 
 /* daily text card */
-.dtcard{display:flex;flex-direction:column;gap:12px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.dtcard{display:flex;flex-direction:column;gap:12px;padding:18px;background:var(--suncard);color:var(--on-suncard);border-radius:20px;--surface:var(--suncard);--sunken:var(--suncard-soft);--fg:var(--on-suncard);--muted:var(--suncard-muted)}
+#habit-text .dtcard{padding:0;background:none;border-radius:0}
+#habit-text .dtcap{display:none}
 .dtcard>*{min-width:0}
-.dtcard.empty{gap:6px;padding:12px 16px}
+.dtcard.empty{gap:4px}
 .dtcap{margin:0;display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .dtmain{display:flex;flex-direction:column;gap:8px;color:var(--fg);text-decoration:none;border-radius:10px}
-.dtquote{margin:0;font:700 26px/1.25 var(--font-display);text-wrap:balance;overflow-wrap:anywhere}
-.dtref{margin:0;font:700 19px/1.2 var(--font-display);color:var(--gold)}
+.dtquote{margin:0;font:600 23px/1.25 var(--font-display);text-wrap:balance;overflow-wrap:anywhere}
+.dtref{margin:0;font:600 17px/1.2 var(--font-display)}
 .dtgo{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent)}
 .dtbody{display:flex;flex-direction:column;gap:10px;font-size:16px}
 .dtbody p{margin:0}
@@ -522,19 +563,20 @@ body.locked .wrap{visibility:hidden}
 
 /* computers and tablets in landscape: sidebar, bigger text, two columns */
 @media (min-width:1000px){
-  body{font-size:17px;padding:28px 32px 64px}
-  .wrap{max-width:1280px;display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto auto auto 1fr;column-gap:40px;row-gap:20px;align-items:start}
-  .mast{grid-column:1 / -1;padding-bottom:12px;border-bottom:1px solid var(--line)}
-  .brand{font-size:15px}
-  .status,.link{font-size:15px}
-  .wrap>section[aria-label="Current streaks"]{grid-column:1;grid-row:2}
-  .tabs{grid-column:1;grid-row:3;grid-template-columns:1fr;padding:6px;position:sticky;top:20px}
-  .tabs button{min-height:52px;font-size:17px;text-align:left;padding:0 16px}
-  main{grid-column:2;grid-row:2 / span 3;min-width:0}
-  .streak-grid{grid-template-columns:1fr;border-block:0}
-  .streak{flex-direction:row;align-items:baseline;gap:12px;padding:10px 0;border-left:0;border-bottom:1px solid var(--line)}
-  .streak b{font-size:34px;min-width:56px}
-  .streak span{font-size:15px}
+  body{font-size:17px;padding:0 32px 64px}
+  .wrap{max-width:1280px;display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:40px;row-gap:24px;align-items:start}
+  .mast{grid-column:1 / -1;padding:22px 0}
+  .mast-top h1{font-size:34px}
+  .mast .progress{font-size:16px}
+  .link{font-size:15px}
+  .daystrip{max-width:520px;margin:0;grid-template-columns:44px minmax(0,1fr) 44px}
+  .mstats{max-width:620px}
+  .tabs{position:sticky;top:20px;left:auto;right:auto;bottom:auto;grid-column:1;grid-row:2;grid-template-columns:1fr;gap:4px;padding:0;border:0;background:none}
+  .tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;padding:0 16px;border-radius:14px;font-size:17px}
+  .tabs svg{padding:0;width:24px;height:24px}
+  .tabs button:hover{background:var(--surface)}
+  .tabs button[aria-current="true"]{background:var(--sun);color:var(--on-sun)}
+  main{grid-column:2;grid-row:2;min-width:0}
   .sect{font-size:28px}
   .datetext h2{font-size:30px}
   .field label,.boxlabel{font-size:14px}
@@ -554,8 +596,6 @@ body.locked .wrap{visibility:hidden}
   .dtquote{font-size:34px}
   .dtref{font-size:22px}
   .dtbody{font-size:17px}
-  .habit-head{padding:14px 16px}
-  .habit-body{padding:4px 16px 20px}
   .habit-title h3{font-size:20px}
 
   /* Week: reading plan and tiles across the top, meetings on the left, the rest on the right */
@@ -590,11 +630,65 @@ body.locked .wrap{visibility:hidden}
   .wrap{max-width:1440px}
 }
 
+/* progress: what to review, the year, and how things are going */
+.sun{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:20px;background:var(--suncard);color:var(--on-suncard);--fg:var(--on-suncard);--muted:var(--suncard-muted);--surface:var(--suncard-soft);--sunken:var(--suncard-soft);--bg:var(--suncard-soft)}
+.sun>*{min-width:0}
+.h2{margin:0;font:700 19px/1.2 var(--font-display)}
+.pick2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pick{display:flex;flex-direction:column;gap:3px;min-height:72px;padding:12px 14px;border:0;border-radius:14px;background:var(--suncard-soft);color:var(--on-suncard);font:14px/1.3 var(--font-body);text-align:left;cursor:pointer}
+.pick b{font-size:17px}
+.block{display:flex;flex-direction:column;gap:12px}
+.block>*{min-width:0}
+.yhead{display:flex;align-items:center;gap:4px}
+.yhead .h2{min-width:48px;text-align:center}
+.yhead .icon{border:0;background:none}
+.ykey{margin-left:auto;display:flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+.ykey i,.yrow i{border-radius:2px;background:var(--heat0)}
+.ykey i{width:11px;height:11px}
+.year{display:flex;flex-direction:column;gap:3px}
+.yrow{display:grid;grid-template-columns:32px repeat(31,minmax(0,1fr));gap:2px;align-items:center}
+.yrow span{font-size:13px;line-height:15px;color:var(--muted)}
+.yrow i{height:13px}
+.yrow i.l1,.ykey i.l1{background:var(--heat1)}.yrow i.l2,.ykey i.l2{background:var(--heat2)}.yrow i.l3,.ykey i.l3{background:var(--accent)}
+.yrow i.ahead{opacity:.4}
+.yrow i.now{box-shadow:0 0 0 2px var(--fg)}
+.track{display:flex;flex-direction:column;gap:6px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.track>span{display:flex;justify-content:space-between;gap:12px}
+.track b{font-weight:600}.track small{font-size:14px;color:var(--muted);white-space:nowrap}
+
+/* library: the bookshelf */
+.shelfhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.btn.sunny{background:var(--sun);color:var(--on-sun)}
+.cover{flex:none;box-sizing:border-box;width:64px;height:88px;padding:9px 6px 6px 12px;border-radius:4px 9px 9px 4px;color:#fff;font:800 11px/1.15 var(--font-display);overflow:hidden;overflow-wrap:break-word;box-shadow:inset 5px 0 0 rgba(0,0,0,.2)}
+.cover.big{width:88px;height:120px;font-size:14px}
+.cover.lit{background:#FFD98A!important;color:#14262B}
+.hero{display:flex;align-items:center;gap:16px;width:100%;padding:18px;border:0;border-radius:20px;background:var(--band);color:var(--on-band);font:inherit;text-align:left;cursor:pointer}
+.hero>span:not(.cover){flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.hero b{font:700 20px/1.2 var(--font-display);overflow-wrap:anywhere}
+.hero small{font-size:14px;color:var(--on-band-soft)}
+.hero .pbar{background:var(--band-deep)}.hero .pbar i{background:var(--sun)}
+.bookrow{display:flex;align-items:center;gap:14px;width:100%;padding:0;border:0;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.bookrow>span:not(.cover){flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.bookrow b{line-height:1.25;overflow-wrap:anywhere}.bookrow small{font-size:14px;color:var(--muted)}
+.linkcard{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:var(--surface);color:var(--fg);text-decoration:none}
+.linkcard span{flex:1}.linkcard b,.linkcard small{display:block}.linkcard small{font-size:14px;color:var(--muted)}
+.linkcard svg{color:var(--accent)}
+.hero.still{cursor:default}
+.lessons{display:flex;flex-direction:column}
+.lesson{display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid var(--line)}
+.lesson .check{order:0;width:28px;height:28px}.lesson .check svg{width:18px;height:18px}
+.lesson .open{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:6px 0;border:0;background:none;color:var(--fg);font:500 16px/1.3 var(--font-body);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.lesson .open small{flex:none;font-size:13px;color:var(--muted)}
+.lessongroup{margin:16px 0 2px;font:700 15px/1.3 var(--font-display);color:var(--muted)}
+.lessoncard{margin:10px 0;--line:transparent}
+.lessoncard .lesson{border:0;min-height:0}.lessoncard .open{font:700 19px/1.2 var(--font-display);min-height:44px}
+.pickrows{display:flex;flex-direction:column;max-height:50vh;overflow:auto;padding:4px 14px;border-radius:14px;background:var(--surface)}
+input[type=number]{width:100%;font:400 16px/1.4 var(--font-body);color:var(--fg);background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;padding:10px 12px}
+
 /* A writing-first study space */
-.study-controls{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .backup-reminder{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;color:var(--muted)}
-.habit-head{flex-wrap:wrap}.habit-title{min-width:0;flex:1}.habit-sum{white-space:normal;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.habit-details{border-top:1px solid var(--line)}.habit-details>.toggle{width:100%;padding:10px 16px;text-align:left;justify-content:space-between;font-size:13px}
+.habit-title{min-width:0;flex:1}.habit-sum{white-space:normal;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.habit-details{border-top:1px solid var(--line)}.habit-details>.toggle{width:100%;padding:10px 18px;text-align:left;justify-content:space-between;font-size:13px}
 .habit-body{padding-top:12px}
 main{min-width:0}
 .search-dialog,.writing-dialog{box-sizing:border-box;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--fg);padding:28px;width:min(960px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
@@ -620,16 +714,11 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .rt{line-height:1.8;gap:10px}.rt h1,.rt h2,.rt h3,.rt h4{margin:16px 0 4px}.rt blockquote{margin:8px 0;padding:8px 20px;border-left:3px solid var(--accent);background:var(--bg)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 @media(min-width:1000px){
- .wrap{grid-template-rows:auto auto auto auto 1fr}
- .study-controls{grid-column:1;grid-row:2;flex-direction:column;align-items:stretch}
- .wrap>section[aria-label="Current streaks"]{grid-column:1;grid-row:3}
- .tabs{grid-row:4}
- main{grid-row:2 / span 4}
  /* Today: read on the left (daily text, progress); write on the right, one section at a time */
  #view-today{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:28px;row-gap:16px;align-items:start}
  #view-today>*{grid-column:1;min-width:0}
- #view-today>#habitTabs{display:grid;grid-column:2;grid-row:1}
- #view-today>#habits{grid-column:2;grid-row:2 / span 40;display:flex;flex-direction:column;gap:12px}
+ #habitTabs{display:grid}
+ #view-today>#habits{grid-column:2;grid-row:1 / span 40}
  #habitTabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
  #habitTabs button{border:0;min-height:44px;border-radius:9px;font:600 15px var(--font-body);background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
  #habitTabs button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 3px var(--shadow)}
@@ -637,6 +726,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
  #habits>.habit.desk-off{display:none}
  #habits>.habit{padding-bottom:4px}
  .habit-head{padding:18px 20px}
+ .habit-extra{padding:0 20px 14px}
  .habit-details>.toggle{display:none}
  .habit-body{padding:4px 20px 20px}
  .dtquote{font-size:32px}
@@ -645,7 +735,6 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
  .writing-dialog,.search-dialog{border:0;border-radius:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;margin:0;padding:16px}
  .writing-dialog.expanded{width:100%;max-width:none}.writing-top{top:-16px;gap:8px}.writing-top .btn{padding:8px 12px;min-height:40px;font-size:14px}
  input.writing-title{font-size:27px}.writing-body{padding:16px!important;min-height:45dvh!important;font-size:17px}.writing-toolbar{gap:2px}.writing-toolbar .fmtb{padding:0 9px;font-size:13px}
- .study-controls{justify-content:stretch}.study-controls>*{flex:1}
 }
 </style>
 </head>
@@ -653,44 +742,43 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 
 <div class="wrap">
   <header class="mast">
-    <h1 class="brand">Daily Study Log</h1>
-    <div class="right">
-      <p class="status" id="status" role="status" aria-live="polite"><span id="statusText">Loading your entries...</span><button type="button" class="link" id="retry" hidden>Retry</button></p>
-      <button type="button" class="link" id="openSettings">Settings</button>
+    <div class="mast-top">
+      <h1 id="pageTitle">Today</h1>
+      <div class="mast-btns" id="mastBtns">
+        <button type="button" class="round" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      </div>
     </div>
-    <p class="note" id="syncNote" hidden style="flex-basis:100%"></p>
+    <div class="mast-sub">
+      <p class="progress" id="progressText"></p>
+      <p class="status" id="status" role="status" aria-live="polite"><span id="statusText">Loading your entries...</span><button type="button" class="link" id="retry" hidden>Retry</button></p>
+    </div>
+    <div class="daystrip" id="dayStrip">
+      <button type="button" class="stripnav" id="prev" aria-label="Earlier days"></button>
+      <div class="stripdays" id="stripDays" role="group" aria-label="Days this week"></div>
+      <button type="button" class="stripnav" id="next" aria-label="Later days"></button>
+    </div>
+    <p class="jump" id="jumpWrap" hidden><button type="button" class="link" id="jumpToday">Back to today</button></p>
+    <div class="mstats" id="mastStats"></div>
+    <p class="note" id="syncNote" hidden></p>
   </header>
 
-  <section aria-label="Current streaks">
-    <p class="cap">Day streaks</p>
-    <div class="streak-grid" id="streakGrid"></div>
-  </section>
-
   <nav class="tabs" aria-label="Sections">
-    <button type="button" data-tab="today" aria-current="true">Today</button>
-    <button type="button" data-tab="week" aria-current="false">Week</button>
-    <button type="button" data-tab="groups" aria-current="false">Groups</button>
-    <button type="button" data-tab="library" aria-current="false">Library</button>
-    <button type="button" data-tab="review" aria-current="false">Review</button>
+    <button type="button" data-tab="today" aria-current="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/></svg>Today</button>
+    <button type="button" data-tab="week" aria-current="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Week</button>
+    <button type="button" data-tab="library" aria-current="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2-1.600-5-2-8-1.500v12.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5.500c-3-.5-6-.1-8 1.500zM12 7v12.500"/></svg>Library</button>
+    <button type="button" data-tab="groups" aria-current="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="3"/><path d="M3.500 19c.5-3.500 2.500-5 5.500-5s5 1.500 5.500 5M15.500 6.500a3 3 0 0 1 0 5.500M17.500 14.500c1.800.7 2.800 2.200 3 4.500"/></svg>Groups</button>
+    <button type="button" data-tab="review" aria-current="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>Progress</button>
   </nav>
 
   <main>
     <section class="view" id="view-today">
-      <div class="datenav">
-        <button type="button" class="icon" id="prev" aria-label="Previous day"></button>
-        <div class="datetext"><h2 id="dateTitle"></h2><p id="dateRel"></p></div>
-        <button type="button" class="icon" id="next" aria-label="Next day"></button>
-      </div>
-      <p class="jump" id="jumpWrap" hidden><button type="button" class="link" id="jumpToday">Back to today</button></p>
       <section class="dtcard" id="dtCard" aria-label="Daily text" hidden></section>
-      <div class="progress">
-        <div class="segs" id="segs"></div>
-        <p id="progressText"></p>
-      </div>
-      <div class="banner" id="sunBanner" hidden></div>
       <p class="hint" id="weekHint" hidden></p>
-      <p class="hint" id="firstRun" hidden>Write what you want to remember. Your notes save automatically on this device. Find backup and optional sync in Settings.</p>
       <div id="habits"></div>
+      <div class="nudge" id="reviewNudge" hidden></div>
+      <div class="banner" id="sunBanner" hidden></div>
+      <p class="backup-reminder" id="studyHome" role="status" hidden></p>
+      <p class="hint" id="firstRun" hidden>Write what you want to remember. Your notes save automatically on this device. Find backup and optional sync in Settings.</p>
     </section>
 
     <section class="view" id="view-week" hidden>
@@ -710,7 +798,15 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
     <section class="view" id="view-review" hidden>
       <div class="subtabs" id="revTabs"></div>
 
-      <div class="view" id="revQuiz"></div>
+      <div class="view" id="revOverview">
+        <div class="view" id="ovBody"></div>
+        <section aria-label="Current streaks">
+          <h2 class="h2">Days in a row</h2>
+          <div class="streak-grid" id="streakGrid"></div>
+        </section>
+      </div>
+
+      <div class="view" id="revQuiz" hidden></div>
       <div class="view" id="revVerses" hidden></div>
 
       <div class="view" id="revMonth" hidden>

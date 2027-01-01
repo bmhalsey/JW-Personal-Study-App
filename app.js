@@ -291,6 +291,8 @@ const ICON_CHECK='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="t
 const ICON_LEFT='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_RIGHT='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_OUT='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_SEARCH='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>';
+const ICON_PLUS='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const ICON_DOWN='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /* form controls shared by every editor */
@@ -532,7 +534,7 @@ function normQuiz(v,id){
 
 /* ---------- state and saving ---------- */
 const S={root:null,connecting:true,days:{},quizzes:{},sel:todayKey(),weekSel:mondayOf(todayKey()),monthSel:monthOf(new Date()),
-  tab:'today',lib:'notes',rev:'quiz',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},rounds:0,updatedAt:0},mode:'local'};
+  tab:'today',lib:'shelf',rev:'overview',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},rounds:0,updatedAt:0},mode:'local'};
 let draft=normDay(null,S.sel);
 let expanded=new Set();
 const moreOpen=new Set();
@@ -648,6 +650,12 @@ const MEET_LABEL={midweek:'Midweek meeting',public:'Public talk',wt:'Watchtower 
 const MEET_KINDS=Object.keys(MEET_LABEL);
 const TALK_KINDS=['public','talk','circuit','convention','memorial'];
 const meetIn=list=>i=>list.indexOf(i.kind)>=0;
+const UNITS={chapter:['chapter','chapters'],lesson:['lesson','lessons'],article:['article','articles'],section:['section','sections']};
+const LESSON_FIELDS=[
+  {prop:'learned',label:'What I learned',multi:true,rows:3},
+  {prop:'scriptures',label:'Key scriptures',multi:true,hint:'For example, James 2:23; Psalm 25:14'},
+  {prop:'apply',label:'How I can apply it',multi:true,hint:'One thing to do this week'},
+  {prop:'question',label:'Question to look into next',multi:true}];
 const COLL_CFG=[
   {key:'questions',coll:'questions',plural:'Questions',singular:'question',defaultFilter:'open',
     empty:'No questions yet. When something in your reading puzzles you, add it here and come back with the answer.',
@@ -729,12 +737,30 @@ const COLL_CFG=[
       {id:'assemblies',label:'Assemblies',test:meetIn(['circuit','convention','memorial'])},
       {id:'ministry',label:'Ministry',test:meetIn(['ministry'])}].filter(f=>f.id==='all'||items.some(f.test)),
     search:i=>[i.title,i.speaker,i.date,i.points,i.scriptures,i.followup,i.apply].join(' '),
-    row:i=>({title:i.title||MEET_LABEL[i.kind],chips:[MEET_LABEL[i.kind],i.date].filter(Boolean),snippet:i.followup||i.points})}
+    row:i=>({title:i.title||MEET_LABEL[i.kind],chips:[MEET_LABEL[i.kind],i.date].filter(Boolean),snippet:i.followup||i.points})},
+  /* The bookshelf. A book is its title and list of chapters; what you write about a chapter is
+     its own entry in "lessons", so two devices can work on different chapters of one book.
+     custom: these have their own screens (renderShelf) in place of the list and editor above. */
+  {key:'books',coll:'books',custom:true,plural:'Books',singular:'book',fields:[],
+    norm:(v,id)=>normGeneric(v,id,['title','unit'],(o,raw)=>{
+      if(!UNITS[o.unit]) o.unit='chapter';
+      const seen=new Set();
+      o.toc=(Array.isArray(raw.toc)?raw.toc:[]).filter(x=>x&&x.id&&!seen.has(String(x.id))&&seen.add(String(x.id))).map(x=>({id:String(x.id),t:String(x.t||''),g:String(x.g||'')}));}),
+    make:()=>({title:'',unit:'chapter',toc:[]}),
+    search:i=>i.title,
+    row:i=>({title:i.title||'Untitled book',chips:[],snippet:''})},
+  {key:'lessons',coll:'lessons',custom:true,plural:'Book notes',singular:'book note',fields:[],
+    live:i=>{const b=COLL.books.items[i.book];return !!b&&!b.deletedAt;},
+    norm:(v,id)=>normGeneric(v,id,['book','item','title','learned','scriptures','apply','question','done','qSaved']),
+    make:()=>({book:'',item:'',title:'',learned:'',scriptures:'',apply:'',question:'',done:'',qSaved:''}),
+    search:i=>LESSON_FIELDS.map(f=>i[f.prop]).join('\n'),
+    row:i=>({title:[(COLL.books.items[i.book]||{}).title,i.title].filter(Boolean).join(': ')||'Book note',chips:[],snippet:i.learned})}
 ];
 
 function setupColl(cfg){
   const st={cfg:cfg,items:{},open:null,draft:null,timer:null,q:'',filter:cfg.defaultFilter||'all',ui:{}};
   COLL[cfg.key]=st;
+  if(cfg.custom) return;
   const search=el('input',{type:'search',placeholder:'Search '+cfg.plural.toLowerCase(),'aria-label':'Search '+cfg.plural.toLowerCase(),autocomplete:'off'});
   search.addEventListener('input',()=>{st.q=search.value;renderColl(st);});
   const tpl=el('div',{class:'subtabs',hidden:true});
@@ -841,6 +867,7 @@ function paintEditor(st,force){
   const d=st.draft;
   if(!d) return;
   const cfg=st.cfg;
+  if(cfg.custom){paintLesson(force);return;}
   if(st.ui.connections)renderConnections(st.ui.connections,d,{coll:cfg.coll,id:d.id},()=>touchColl(st));
   cfg.fields.forEach(f=>paintControl(f,'f-'+cfg.key,d[f.prop],force,d));
   if(st.ui.helpBox){st.ui.helpBox.hidden=!d.help;st.ui.helpText.textContent=d.help||'';}
@@ -881,6 +908,7 @@ async function itemHelp(st){
 }
 function renderColl(st){
   const cfg=st.cfg,ui=st.ui;
+  if(cfg.custom){refreshShelf();return;}
   /* phones show the list or the open item; wide screens show both side by side */
   ui.root.classList.toggle('editing',!!st.open);
   ui.editor.hidden=!st.open;
@@ -921,9 +949,10 @@ function createItem(key,fields){
   renderLibTabs();
   return doc.id;
 }
-/* Library: four tabs. Scriptures holds the index and the Treasury; Follow-up holds Questions
+/* Library: Books is the bookshelf. Scriptures holds the index and the Treasury; Follow-up holds Questions
    and Prayer. Meeting notes open from the Week tab and Trash from Settings. */
 const LIB_GROUPS=[
+  {id:'books',label:'Books',parts:[['shelf','Books']]},
   {id:'notes',label:'Notebook',parts:[['notes','Notebook']]},
   {id:'scriptures',label:'Scriptures',parts:[['scripidx','In my notes'],['verses','Treasury']]},
   {id:'followup',label:'Follow-up',parts:[['questions','Questions'],['prayers','Prayer']]},
@@ -955,11 +984,13 @@ function renderLibTabs(){
 function showLib(){
   Object.values(COLL).forEach(commitColl);
   renderLibTabs();
-  Object.keys(COLL).forEach(k=>{COLL[k].ui.root.hidden=k!==S.lib;});
+  Object.keys(COLL).forEach(k=>{if(COLL[k].ui.root) COLL[k].ui.root.hidden=k!==S.lib;});
+  if($('shelf')) $('shelf').hidden=S.lib!=='shelf';
   B.ui.hidden=S.lib!=='bible';
   if($('trashList'))$('trashList').hidden=S.lib!=='trash';
   if($('scripIndex'))$('scripIndex').hidden=S.lib!=='scripidx';
   if(S.lib==='trash') renderTrash();
+  else if(S.lib==='shelf') renderShelf();
   else if(S.lib==='scripidx') renderScripIndex();
   else if(S.lib==='bible') renderBible(); else renderColl(COLL[S.lib]);
 }
@@ -1162,6 +1193,13 @@ function streakFor(key,m){
   }
   return n;
 }
+/* days in a row with all three done; today counts once it is finished */
+function fullStreak(m){
+  let cur=parseKey(todayKey()),n=0;
+  if(!(m[keyOf(cur)]&&doneCount(m[keyOf(cur)])===3)) cur=addDays(cur,-1);
+  while(m[keyOf(cur)]&&doneCount(m[keyOf(cur)])===3){n++;cur=addDays(cur,-1);}
+  return n;
+}
 function renderStreaks(){
   const m=eff();
   $('streakGrid').replaceChildren(...HABITS.map(hb=>{
@@ -1196,7 +1234,7 @@ function commitDay(){
 const WIDE=window.matchMedia?matchMedia('(min-width:1000px)'):{matches:false,addEventListener(){}};
 function renderHabitTabs(){
   let bar=$('habitTabs');
-  if(!bar){bar=el('div',{id:'habitTabs',role:'group','aria-label':'Write for'});$('habits').before(bar);}
+  if(!bar){bar=el('div',{id:'habitTabs',role:'group','aria-label':'Write for'});$('habits').prepend(bar);}
   if(!S.deskHabit) S.deskHabit=(HABITS.find(hb=>!draft[hb.key].done)||HABITS[0]).key;
   bar.replaceChildren(...HABITS.map(hb=>el('button',{type:'button','aria-pressed':String(S.deskHabit===hb.key),
     onclick:()=>{S.deskHabit=hb.key;paintHabits();}},draft[hb.key].done?el('span',{class:'done-dot','aria-hidden':'true'}):null,hb.label)));
@@ -1249,9 +1287,17 @@ function buildHabits(){
       if(qs) qs.append(body.querySelector('#saveq-bible'));
     }
     box.append(el('section',{class:'habit',id:'habit-'+k},
-      el('div',{class:'habit-head'},check,el('div',{class:'habit-title'},el('h3',{},el('span',{class:'stepn','aria-hidden':'true',text:String(HABITS.indexOf(hb)+1)}),hb.label),sum,el('small',{class:'hint',id:'edited-'+k})),write),
+      el('div',{class:'habit-head'},check,el('div',{class:'habit-title'},el('h3',{text:hb.label}),sum,el('small',{class:'hint',id:'edited-'+k})),write),
+      el('div',{class:'habit-extra',id:'extra-'+k},k==='bible'?body.querySelector('#todayCh'):k==='study'?el('div',{id:'nextBook'}):null),
       el('div',{class:'habit-details'},tg,body)));
   });
+}
+/* On a phone the daily text and this week's reading sit inside their cards; on a computer
+   they stay on the left, beside the section you are writing in. */
+function placeToday(){
+  const wide=WIDE.matches,card=$('dtCard'),hint=$('weekHint');
+  if(wide){$('view-today').prepend(card,hint);}
+  else{$('extra-text').append(card);$('extra-bible').prepend(hint);}
 }
 document.addEventListener('focusout',e=>{
   const b=e.target&&e.target.closest&&e.target.closest('.habit-body');
@@ -1350,16 +1396,29 @@ async function dayHelp(k){
   }
 }
 function renderProgress(){
-  const n=doneCount(draft);
-  $('segs').replaceChildren(...HABITS.map(hb=>el('span',{class:'seg'+(draft[hb.key].done?' on':'')})));
-  $('progressText').textContent=n===3?"Today's routine · all three done":"Today's routine · "+n+' of 3 done';
+  const m=eff(),n=doneCount(draft),t=todayKey();
+  const diff=Math.round((parseKey(t)-parseKey(S.sel))/86400000);
+  const run=S.sel===t&&window.DSL.settings.showStreaks!==false?fullStreak(m):0;
+  $('progressText').textContent=[diff===0?'':diff===1?'Yesterday':diff+' days ago',n===3?'All three done':n+' of 3 done',run>1?run+' days in a row':''].filter(Boolean).join(' · ');
+  const mon=parseKey(mondayOf(S.sel)),track=window.DSL.settings.showProgress!==false;
+  const days=[0,1,2,3,4,5,6].map(i=>addDays(mon,i)),focus=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.day:null;
+  $('stripDays').replaceChildren(...days.map(d=>{
+    const k=keyOf(d),c=m[k]?doneCount(m[k]):0;
+    return el('button',{type:'button',class:'sday'+(track&&c===3?' full':track&&c?' some':''),'data-day':k,disabled:k>t,'aria-pressed':String(k===S.sel),
+      'aria-label':d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})+(track&&k<=t?', '+c+' of 3 done':''),onclick:()=>goTo(k)},
+      d.toLocaleDateString(undefined,{weekday:'short'}),el('b',{text:String(d.getDate())}));
+  }));
+  if(focus){const f=$('stripDays').querySelector('[data-day="'+focus+'"]');if(f) f.focus();}
+  $('next').disabled=S.sel>=t;
+}
+/* the band's title: the date on Today, the section's name everywhere else */
+function paintTitle(){
+  $('pageTitle').textContent=S.tab==='today'?parseKey(S.sel).toLocaleDateString(undefined,{weekday:'long',month:WIDE.matches?'long':'short',day:'numeric'})
+    :{week:'Week',groups:'Groups',library:'Library',review:'Progress',settings:'Settings'}[S.tab];
 }
 function renderToday(){
-  const t=todayKey(),d=parseKey(S.sel);
-  $('dateTitle').textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
-  const diff=Math.round((parseKey(t)-d)/86400000);
-  $('dateRel').textContent=diff===0?'Today':diff===1?'Yesterday':diff+' days ago';
-  $('next').disabled=S.sel>=t;
+  const t=todayKey();
+  paintTitle();
   $('jumpWrap').hidden=S.sel===t;
   $('firstRun').hidden=!(S.fresh&&Object.keys(S.days).length===0&&!HABITS.some(hb=>hasContent(draft[hb.key])));
   let plan=todayPlan(S.sel);
@@ -1373,6 +1432,8 @@ function renderToday(){
   renderSunBanner();
   renderDailyCard();
   paintDtHints();
+  renderNextBook();
+  renderNudge();
   renderHome();
 }
 function openExpanded(){
@@ -1651,6 +1712,33 @@ function goMonth(delta){
 }
 
 /* ---------- quiz ---------- */
+/* Questions you missed come back: 3 days later, then 7, then 14 as you get them right. This is
+   worked out from your saved quizzes, so it follows you between devices. */
+const RETRY_DAYS=[3,7,14];
+function retryQuestions(){
+  const seen=new Map(),t=todayKey();
+  Object.values(S.quizzes).sort((a,b)=>a.createdAt-b.createdAt).forEach(z=>z.results.forEach(x=>{
+    if(!x||!x.q||!/^\d{4}-\d\d-\d\d$/.test(z.date)) return;
+    const id=x.q+'|'+(x.source||''),c=seen.get(id)||{q:String(x.q),source:String(x.source||''),key:'',level:0,missed:false,last:''};
+    if(x.key) c.key=String(x.key);
+    if(x.verdict==='correct'){if(c.missed) c.level++;}else{c.missed=true;c.level=0;}
+    c.last=z.date;seen.set(id,c);
+  }));
+  return Array.from(seen.values()).filter(c=>c.missed&&c.key&&c.level<RETRY_DAYS.length&&keyOf(addDays(parseKey(c.last),RETRY_DAYS[c.level]))<=t)
+    .sort((a,b)=>a.last.localeCompare(b.last));
+}
+/* the sets you can be quizzed on; books join once you have written notes on a chapter */
+function quizScopes(){
+  const n=retryQuestions().length;
+  return (n?[['retry','Try again ('+n+')']]:[]).concat(SCOPES,shelfBooks().filter(b=>bookNotes(b).length).slice(0,8).map(b=>['book:'+b.id,b.title]));
+}
+function scopeLabel(id){
+  if(id==='retry') return 'Questions to try again';
+  const s=SCOPES.find(x=>x[0]===id);
+  if(s) return s[1];
+  const b=COLL.books.items[String(id).replace(/^book:/,'')];
+  return b?b.title:'A book';
+}
 const SCOPES=[['week','This week'],['month','Last 30 days'],['treasury','Scripture Treasury'],['answered','Answered questions']];
 const Q={phase:'setup',scope:'week',n:5,items:[],i:0,results:[],answer:'',busy:false,msg:'',feedback:null,score:0,token:0,mode:'cards',reveal:false};
 
@@ -1674,6 +1762,9 @@ function quizMaterial(scope){
       const k=keyOf(d);
       if(m[k]){const b=dayNotes(k,m[k]);if(b) blocks.push(b);}
     }
+  }else if(scope.indexOf('book:')===0){
+    const b=COLL.books.items[scope.slice(5)];
+    blocks=b?bookNotes(b).map(l=>'['+b.title+': '+l.title+'] Learned: '+cut(l.learned,800)+' Key scriptures: '+cut(l.scriptures,200)+' Apply: '+cut(l.apply,300)):[];
   }else if(scope==='treasury'){
     blocks=activeItems(COLL.verses).sort((a,b)=>b.updatedAt-a.updatedAt).map(v=>'['+cut(v.ref,80)+'] '+cut(v.text,400)+' Category: '+cut(v.category,60)+'. Context: '+cut(v.context,300)+' Why it matters: '+cut(v.why,300)+' When to use it: '+cut(v.when,300));
   }else{
@@ -1709,6 +1800,14 @@ function quizCards(scope){
       if(tx.apply.trim()) cards.push({q:'How could you use the daily text'+(tx.ref?' ('+tx.ref+')':'')+'?',key:tx.apply,source:src});
       if(st.note.trim()) cards.push({q:'What did you learn about '+(st.ref||'your personal study topic')+'?',key:st.note,source:src});
     }
+  }else if(scope.indexOf('book:')===0){
+    const b=COLL.books.items[scope.slice(5)];
+    if(b) bookNotes(b).forEach(l=>{
+      const src=b.title+': '+l.title;
+      if(l.learned.trim()) cards.push({q:'What did you learn from “'+l.title+'”?',key:l.learned,source:src});
+      if(l.apply.trim()) cards.push({q:'How did you want to apply “'+l.title+'”?',key:l.apply,source:src});
+      if(l.scriptures.trim()) cards.push({q:'Which scriptures stood out in “'+l.title+'”?',key:l.scriptures,source:src});
+    });
   }else if(scope==='treasury'){
     activeItems(COLL.verses).forEach(v=>{
       const key=v.why||v.context;
@@ -1756,11 +1855,13 @@ function renderQuiz(){
 function renderQuizSetup(box){
   const ai=aiReady();
   if(!ai&&Q.mode==='ai') Q.mode='cards';
+  const scopes=quizScopes();
+  if(!scopes.some(s=>s[0]===Q.scope)) Q.scope='week';
   box.append(el('h2',{class:'sect',text:'Quiz'}),
     el('p',{class:'hint',text:Q.mode==='ai'?'AI writes questions from your own notes only, then checks your answers.':'Flashcards made from your own notes. Think of the answer first, then check what you wrote.'}));
   if(ai) box.append(el('div',{class:'subtabs'},[['cards','Flashcards'],['ai','AI questions']].map(m=>el('button',{type:'button',class:'pill','aria-pressed':String(Q.mode===m[0]),onclick:()=>{Q.mode=m[0];renderQuiz();}},m[1]))));
   else box.append(el('p',{class:'hint',text:'To get AI-written questions and grading, add an API key under Settings.'}));
-  box.append(el('div',{class:'subtabs'},SCOPES.map(s=>el('button',{type:'button',class:'pill','aria-pressed':String(Q.scope===s[0]),onclick:()=>{Q.scope=s[0];renderQuiz();}},s[1]))));
+  box.append(el('div',{class:'subtabs'},scopes.map(s=>el('button',{type:'button',class:'pill','aria-pressed':String(Q.scope===s[0]),onclick:()=>{Q.scope=s[0];renderQuiz();}},s[1]))));
   box.append(el('div',{class:'subtabs'},[5,10].map(n=>el('button',{type:'button',class:'pill','aria-pressed':String(Q.n===n),onclick:()=>{Q.n=n;renderQuiz();}},n+' questions'))));
   const go=el('button',{type:'button',class:'btn',onclick:startQuiz},Q.busy?'Writing questions...':'Start quiz');
   go.disabled=Q.busy;
@@ -1770,7 +1871,7 @@ function renderQuizSetup(box){
   if(recent.length){
     box.append(el('h3',{class:'subhead',text:'Recent quizzes'}));
     box.append(el('div',{class:'rows'},recent.map(q=>{
-      const label=(SCOPES.find(s=>s[0]===q.scope)||['',q.scope])[1];
+      const label=scopeLabel(q.scope);
       return el('div',{class:'stat'},el('span',{text:(q.date?fmtDay(parseKey(q.date)):'')+' - '+label}),el('b',{text:q.score+' of '+q.total}));
     })));
   }
@@ -1813,7 +1914,7 @@ function renderQuizRun(box){
 }
 function renderQuizDone(box){
   box.append(el('h2',{class:'sect',text:'You scored '+Q.score+' of '+Q.results.length}),
-    el('p',{class:'hint',text:'This quiz is saved in your Month review.'}));
+    el('p',{class:'hint',text:'This quiz is saved. Anything you missed comes back in about 3 days.'}));
   box.append(el('div',{class:'rows'},Q.results.map(r=>el('div',{class:'row'},
     el('p',{class:'snip',text:r.q}),
     el('span',{class:'verdict '+r.verdict,text:r.verdict==='correct'?'Correct':r.verdict==='partial'?'Partly right':'Missed'})))));
@@ -1821,8 +1922,8 @@ function renderQuizDone(box){
 }
 async function startQuiz(){
   if(Q.busy) return;
-  if(Q.mode==='cards'){
-    const cards=quizCards(Q.scope);
+  if(Q.mode==='cards'||Q.scope==='retry'){
+    const cards=Q.scope==='retry'?retryQuestions().slice(0,Q.n):quizCards(Q.scope);
     if(!cards.length){Q.msg='There is not enough in your notes for that set yet. Add a few entries first, or choose a different set.';renderQuiz();return;}
     shuffle(cards);
     Q.items=cards.slice(0,Q.n);Q.i=0;Q.results=[];Q.answer='';Q.feedback=null;Q.reveal=false;Q.msg='';Q.phase='run';
@@ -1870,7 +1971,7 @@ function skipQ(){
 }
 function nextQ(){
   const it=Q.items[Q.i];
-  Q.results.push({q:it.q,verdict:Q.feedback?Q.feedback.verdict:'missed'});
+  Q.results.push({q:it.q,key:it.key,source:it.source,verdict:Q.feedback?Q.feedback.verdict:'missed'});
   Q.feedback=null;Q.answer='';Q.msg='';Q.reveal=false;
   if(Q.i+1>=Q.items.length) finishQuiz(); else {Q.i++;renderQuiz();}
 }
@@ -1883,12 +1984,389 @@ function finishQuiz(){
   const score=Q.results.reduce((a,r)=>a+(r.verdict==='correct'?1:r.verdict==='partial'?0.5:0),0);
   const now=Date.now();
   const id=newId('quizzes');
-  const doc={id:id,date:todayKey(),scope:Q.scope,total:Q.results.length,score:score,results:Q.results.map(r=>({q:cut(r.q,200),verdict:r.verdict})),createdAt:now,updatedAt:now};
+  const doc={id:id,date:todayKey(),scope:Q.scope,total:Q.results.length,score:score,results:Q.results.map(r=>({q:cut(r.q,300),verdict:r.verdict,source:cut(r.source,160),key:String(r.key||'').slice(0,1500)})),createdAt:now,updatedAt:now};
   S.quizzes[id]=normQuiz(doc,id);
   enqueue('quizzes',id,clone(doc));
   Q.score=score;
   Q.phase='done';
+  renderNudge();
   renderQuiz();
+}
+
+/* ---------- progress: the overview ---------- */
+function goReview(rev){S.rev=rev;setTab('review');window.scrollTo(0,0);}
+/* one quiet line on Today, only when something is ready to go over again */
+function renderNudge(){
+  const box=$('reviewNudge');
+  if(!box) return;
+  const v=dueVerses().length,q=retryQuestions().length;
+  box.hidden=S.sel!==todayKey()||!(v||q);
+  if(box.hidden) return;
+  const parts=[v?v+(v===1?' verse':' verses'):'',q?q+(q===1?' question':' questions'):''].filter(Boolean);
+  box.replaceChildren(el('p',{text:parts.join(' and ')+' ready to review'}),
+    el('button',{type:'button',class:'btn',onclick:()=>{if(v&&!q) goReview('verses');else if(q&&!v){Q.scope='retry';goReview('quiz');}else goReview('overview');}},'Review'));
+}
+const yearDays=(m,y)=>Object.keys(m).filter(k=>k.slice(0,4)===String(y)&&k<=todayKey());
+function renderMastStats(){
+  const m=eff(),y=new Date().getFullYear(),days=yearDays(m,y);
+  const inY=i=>i.createdAt&&new Date(i.createdAt).getFullYear()===y;
+  const notes=days.reduce((a,k)=>a+HABITS.filter(hb=>TEXTPROPS.some(p=>m[k][hb.key][p].trim())).length,0)
+    +['notes','meetings'].reduce((a,c)=>a+activeItems(COLL[c]).filter(inY).length,0)+activeItems(COLL.lessons).filter(l=>inY(l)&&lessonHasNotes(l)).length;
+  const full=days.filter(k=>doneCount(m[k])===3).length,run=fullStreak(m);
+  const set=window.DSL.settings;
+  $('mastStats').replaceChildren(...[set.showProgress===false?null:[full,full===1?'full day this year':'full days this year'],
+    set.showStreaks===false?null:[run,run===1?'full day in a row':'full days in a row'],[notes,notes===1?'note this year':'notes this year']].filter(Boolean)
+    .map(x=>el('div',{},el('b',{text:String(x[0])}),x[1])));
+}
+/* Meetings and Family Worship for a year, counted from the first week you marked one. The
+   current week only counts what is already marked, so an unfinished week never looks missed. */
+function yearWeeks(y){
+  const t=mondayOf(todayKey()),out=[];
+  for(let d=parseKey(mondayOf(y+'-01-01'));d.getFullYear()<=y;d=addDays(d,7)){
+    const k=keyOf(d);
+    if(k>t) break;
+    if(addDays(d,6).getFullYear()!==y) continue;
+    out.push({now:k===t,w:weekDoc(k)||{}});
+  }
+  return out;
+}
+function tally(weeks,props){
+  const first=weeks.findIndex(x=>props.some(p=>x.w[p]));
+  if(first<0) return null;
+  let got=0,of=0;
+  weeks.slice(first).forEach(x=>{const n=props.filter(p=>x.w[p]).length;got+=n;of+=x.now?n:props.length;});
+  return {got:got,of:of};
+}
+function trackRow(label,value,pct,go){
+  return el('button',{type:'button',class:'track',onclick:go},el('span',{},el('b',{text:label}),el('small',{text:value})),
+    el('div',{class:'pbar'},el('i',{style:'width:'+Math.max(0,Math.min(100,pct))+'%'})));
+}
+function yearCalendar(){
+  const now=new Date().getFullYear(),y=S.calYear||now,m=eff(),t=todayKey();
+  const first=Math.min(now,...Object.keys(m).filter(k=>HABITS.some(hb=>hasContent(m[k][hb.key]))).map(k=>Number(k.slice(0,4))).filter(Boolean));
+  const go=d=>{S.calYear=y+d;renderOverview();};
+  const rows=Array.from({length:12},(_,mi)=>{
+    const n=new Date(y,mi+1,0).getDate();
+    return el('div',{class:'yrow'},el('span',{text:new Date(y,mi,1).toLocaleDateString(undefined,{month:'short'}).slice(0,3)}),
+      Array.from({length:n},(_,i)=>{const k=y+'-'+pad(mi+1)+'-'+pad(i+1),c=k<=t&&m[k]?doneCount(m[k]):0;
+        return el('i',{class:(c?'l'+c:'')+(k>t?' ahead':'')+(k===t?' now':'')});}));
+  });
+  const days=yearDays(m,y),any=days.filter(k=>doneCount(m[k])>0).length,full=days.filter(k=>doneCount(m[k])===3).length;
+  return el('section',{class:'block'},
+    el('div',{class:'yhead'},el('button',{type:'button',class:'icon','aria-label':'Previous year',disabled:y<=first,onclick:()=>go(-1)},svg(ICON_LEFT)),
+      el('h2',{class:'h2',text:String(y)}),el('button',{type:'button',class:'icon','aria-label':'Next year',disabled:y>=now,onclick:()=>go(1)},svg(ICON_RIGHT)),
+      el('span',{class:'ykey','aria-hidden':'true'},'None',el('i'),el('i',{class:'l1'}),el('i',{class:'l2'}),el('i',{class:'l3'}),'All three')),
+    el('div',{class:'year',role:'img','aria-label':y+': '+any+' days with something done, '+full+' with all three'},rows),
+    el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>goReview('history')},'Open a past day'));
+}
+function renderOverview(){
+  const box=$('ovBody');
+  if(!box) return;
+  renderMastStats();
+  const v=dueVerses().length,q=retryQuestions().length,y=new Date().getFullYear(),weeks=yearWeeks(y);
+  const rows=[trackRow('Whole Bible',countRead().toLocaleString()+' of '+TOTAL_CH.toLocaleString()+' chapters',100*countRead()/TOTAL_CH,()=>{B.open=null;openLib('bible');})];
+  shelfBooks().filter(b=>b.toc.length&&bookDone(b)<b.toc.length).slice(0,4).forEach(b=>rows.push(trackRow(b.title,bookCount(b),100*bookDone(b)/b.toc.length,()=>openBook(b.id))));
+  const week=()=>{S.weekMode='week';S.weekSel=mondayOf(todayKey());setTab('week');};
+  const add=(label,c,unit)=>rows.push(trackRow(label,c?c.got+' of '+c.of+unit:'None marked yet',c&&c.of?100*c.got/c.of:0,week));
+  add('Meetings attended',tally(weeks,['mwAttend','weAttend']),'');
+  if(FAM_ON()) add('Family Worship',tally(weeks,['family']),' weeks');
+  const months=[];
+  for(let i=0;i<=new Date().getMonth();i++){const k=y+'-'+pad(i+1);months.push({now:i===new Date().getMonth(),w:(MIN.draft&&MIN.id===k?MIN.draft:MIN.map[k])||{}});}
+  add('Shared in the ministry',tally(months,['shared']),' months');
+  box.replaceChildren(...[
+    el('section',{class:'sun'},el('h2',{class:'h2',text:'Review'}),
+      el('div',{class:'pick2'},
+        el('button',{type:'button',class:'pick',onclick:()=>{if(Q.phase==='setup'&&q) Q.scope='retry';goReview('quiz');}},el('b',{text:'Quiz me'}),q?q+' to try again':'From your own notes'),
+        el('button',{type:'button',class:'pick',onclick:()=>goReview('verses')},el('b',{text:'Review verses'}),v?v+' ready today':'None due today'))),
+    window.DSL.settings.showProgress===false?null:yearCalendar(),
+    el('section',{class:'block'},el('h2',{class:'h2',text:'Keeping on track'}),rows)].filter(Boolean));
+}
+
+/* ---------- the bookshelf ----------
+   Books are added from an EPUB file (only its title and list of chapters are read; the book
+   itself is never saved or sent anywhere) or by typing a title and how many chapters it has. */
+const SH={book:null,item:null,add:null};
+const COVERS=['#8C3B4A','#2F5D8C','#5B4A86','#3E6B3A','#7A4E2A','#4A4F57'];
+const lessonHasNotes=l=>LESSON_FIELDS.some(f=>String(l[f.prop]||'').trim());
+const lessonId=(b,it)=>b.id+'-'+it.id;
+function lessonOf(b,it){
+  const st=COLL.lessons,id=lessonId(b,it);
+  return st.draft&&st.draft.id===id?st.draft:st.items[id]||null;
+}
+const isDone=(b,it)=>{const l=lessonOf(b,it);return !!(l&&l.done);};
+const bookDone=b=>b.toc.filter(it=>isDone(b,it)).length;
+const bookNext=b=>b.toc.find(it=>!isDone(b,it))||null;
+const bookNotes=b=>b.toc.map(it=>lessonOf(b,it)).filter(l=>l&&lessonHasNotes(l));
+const bookUnit=(b,n)=>(UNITS[b.unit]||UNITS.chapter)[n===1?0:1];
+const bookCount=b=>bookDone(b)+' of '+b.toc.length+' '+bookUnit(b,b.toc.length);
+/* most recently used first */
+function shelfBooks(){
+  const last=new Map();
+  Object.values(COLL.lessons.items).forEach(l=>last.set(l.book,Math.max(last.get(l.book)||0,l.updatedAt)));
+  const at=b=>Math.max(b.createdAt,last.get(b.id)||0);
+  return activeItems(COLL.books).sort((a,b)=>at(b)-at(a));
+}
+function bookCover(b,cls){
+  let h=0;
+  for(const c of b.title) h=(h*31+c.charCodeAt(0))>>>0;
+  return el('span',{class:'cover '+(cls||''),'aria-hidden':'true',style:'background:'+COVERS[h%COVERS.length]},cut(b.title,60));
+}
+const pbar=(a,b)=>el('span',{class:'pbar',style:'display:block'},el('i',{style:'width:'+(b?100*a/b:0)+'%'}));
+function openBook(id,item){
+  commitColl(COLL.lessons);
+  COLL.lessons.draft=null;COLL.lessons.open=null;
+  SH.book=id;SH.item=item||null;SH.add=null;
+  openLib('shelf');
+  const card=SH.item&&$('lessonCard');
+  if(card) card.scrollIntoView({block:'start'}); else window.scrollTo(0,0);
+}
+/* Redraw when saved entries change, but only if something on the page would look different, and
+   never while someone is typing in one of its boxes: a redraw in the middle of a tap loses it. */
+const shelfLook=()=>JSON.stringify([SH.book,SH.item,S.fresh,shelfBooks().map(b=>[b.id,b.title,b.unit,b.toc,b.toc.map(it=>{
+  const l=lessonOf(b,it);
+  return [!!(l&&l.done),!!l&&!(SH.book===b.id&&SH.item===it.id)&&lessonHasNotes(l)];
+})])]);
+function refreshShelf(){
+  const box=$('shelf');
+  if(!box||S.tab!=='library'||S.lib!=='shelf'||SH.add) return;
+  const a=document.activeElement;
+  if(a&&box.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  if(SH.look!==shelfLook()) renderShelf();
+}
+function paintLesson(force){
+  const d=COLL.lessons.draft;
+  if(d&&$('ls-learned')) LESSON_FIELDS.forEach(f=>paintControl(f,'ls',d[f.prop],force,d));
+}
+function renderShelf(){
+  let box=$('shelf');
+  if(!box){box=el('div',{id:'shelf',class:'view'});$('libBody').append(box);}
+  box.hidden=S.lib!=='shelf';
+  const b=SH.book&&COLL.books.items[SH.book];
+  const kids=SH.add?addBookView():b&&!b.deletedAt?bookView(b):shelfView();
+  box.replaceChildren(...kids.flat().filter(Boolean));
+  SH.look=shelfLook();
+  paintLesson(true);
+}
+function shelfView(){
+  const all=shelfBooks(),next=all.find(b=>bookNext(b)),rest=all.filter(b=>b!==next);
+  return [
+    el('div',{class:'shelfhead'},el('h2',{class:'h2',text:next?'Up next':'My books'}),
+      el('button',{type:'button',class:'btn sunny',onclick:()=>{SH.add={title:'',unit:'chapter',count:'',items:null,msg:''};renderShelf();window.scrollTo(0,0);}},'Add book')),
+    next?el('button',{type:'button',class:'hero',onclick:()=>openBook(next.id,bookNext(next).id)},bookCover(next,'big lit'),
+      el('span',{},el('small',{text:next.title}),el('b',{text:bookNext(next).t}),pbar(bookDone(next),next.toc.length),el('small',{text:bookCount(next)}))):null,
+    !all.length?el('p',{class:'empty-note',text:S.fresh?'Nothing on your shelf yet. Add a book you are studying to check off each chapter and keep your notes with it.':'Loading...'}):null,
+    next&&rest.length?el('h2',{class:'h2',text:'On your shelf'}):null,
+    rest.map(b=>{
+      const done=bookDone(b),n=bookNotes(b).length;
+      return el('button',{type:'button',class:'bookrow',onclick:()=>openBook(b.id)},bookCover(b),
+        el('span',{},el('b',{text:b.title}),el('small',{text:(b.toc.length&&done===b.toc.length?'Finished':bookCount(b))+(n?' · '+n+(n===1?' note':' notes'):'')}),pbar(done,b.toc.length)));
+    }),
+    el('a',{class:'linkcard',href:'https://www.jw.org/en/whats-new/',target:'_blank',rel:'noopener noreferrer'},
+      el('span',{},el('b',{text:'See what’s new on jw.org'}),el('small',{text:'Download a new release as an EPUB, then add it here'})),svg(ICON_OUT))];
+}
+function addBookView(){
+  const A=SH.add;
+  const close=()=>{SH.add=null;renderShelf();window.scrollTo(0,0);};
+  const head=[el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:close},'Back to my books')),el('h2',{class:'h2',text:'Add a book'})];
+  const title=el('input',{type:'text',id:'nb-title',autocomplete:'off',maxlength:'200'});
+  title.value=A.title;title.addEventListener('input',()=>{A.title=title.value;});
+  const unit=el('select',{id:'nb-unit'},Object.keys(UNITS).map(u=>el('option',{value:u,text:UNITS[u][1][0].toUpperCase()+UNITS[u][1].slice(1)})));
+  unit.value=A.unit;unit.addEventListener('change',()=>{A.unit=unit.value;});
+  const msg=el('p',{class:'hint',role:'status',text:A.msg});
+  const save=items=>{
+    if(!A.title.trim()){A.msg='Give the book a title first.';msg.textContent=A.msg;title.focus();return;}
+    if(!items.length){A.msg='Choose at least one chapter.';msg.textContent=A.msg;return;}
+    const id=createItem('books',{title:A.title.trim(),unit:A.unit,toc:items.map((x,i)=>({id:'i'+(i+1),t:x.t,g:x.g||''}))});
+    openBook(id);
+  };
+  if(A.items){
+    const btn=el('button',{type:'button',class:'btn',onclick:()=>save(A.items.filter(x=>x.on))});
+    const paint=()=>{const n=A.items.filter(x=>x.on).length;btn.textContent='Add to my shelf ('+n+')';};
+    paint();
+    return [head,labeled('Title',title),labeled('What it is divided into',unit),
+      el('p',{class:'hint',text:'These came from the file. Untick anything you don’t want to check off, such as the title page.'}),
+      el('div',{class:'pickrows'},A.items.map((x,i)=>{
+        const cb=el('input',{type:'checkbox',id:'nb-'+i});cb.checked=x.on;cb.addEventListener('change',()=>{x.on=cb.checked;paint();});
+        return el('div',{class:'checkrow'},cb,el('label',{for:'nb-'+i,text:x.t}));
+      })),msg,el('div',{class:'actions'},btn)];
+  }
+  const file=el('input',{type:'file',id:'nb-file',accept:'.epub,application/epub+zip',class:'sr',tabindex:'-1','aria-hidden':'true'});
+  const pick=el('button',{type:'button',class:'btn',onclick:()=>file.click()},'Choose EPUB file');
+  file.addEventListener('change',async()=>{
+    const f=file.files&&file.files[0];
+    if(!f) return;
+    pick.disabled=true;msg.textContent='Reading '+f.name+'...';
+    try{
+      const r=await readBookFile(f);
+      if(SH.add!==A) return;
+      Object.assign(A,r,{msg:''});
+      renderShelf();
+    }catch(e){
+      msg.textContent=(e&&e.msg)||'Could not read that file. Make sure it is the EPUB version, or add the book by typing its title below.';
+      pick.disabled=false;file.value='';
+    }
+  });
+  const count=el('input',{type:'number',id:'nb-count',min:'1',max:'400',inputmode:'numeric'});
+  count.value=A.count;count.addEventListener('input',()=>{A.count=count.value;});
+  return [head,
+    el('section',{class:'setsec'},el('h3',{text:'From a file'}),
+      el('p',{text:'Download the publication from jw.org as an EPUB, then choose it here.'}),
+      el('p',{class:'hint',text:'Only the title and the list of chapters are kept with your notes. The book itself is not saved or uploaded.'}),
+      el('div',{class:'actions'},pick),file,msg),
+    el('section',{class:'setsec'},el('h3',{text:'Without a file'}),labeled('Title',title),
+      el('div',{class:'row2'},labeled('Divided into',unit),labeled('How many?',count)),
+      el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>{
+        const n=Math.floor(Number(A.count));
+        if(!(n>=1&&n<=400)){msg.textContent='Enter how many, from 1 to 400.';count.focus();return;}
+        const u=UNITS[A.unit][0];
+        save(Array.from({length:n},(_,i)=>({t:u[0].toUpperCase()+u.slice(1)+' '+(i+1)})));
+      }},'Add to my shelf')))];
+}
+function bookView(b){
+  const done=bookDone(b),out=[],confirm=el('div',{class:'confirm',hidden:true},
+    el('p',{text:'Take this book off your shelf? It goes to Trash with its notes, and you can restore it.'}),
+    el('div',{class:'bar'},el('button',{type:'button',class:'btn danger',onclick:()=>{
+      commitColl(COLL.lessons);COLL.lessons.draft=null;
+      const gone=Object.assign(clone(b),{deletedAt:Date.now(),updatedAt:Date.now()});
+      COLL.books.items[b.id]=gone;enqueue('books',b.id,clone(gone));
+      SH.book=null;SH.item=null;renderShelf();window.scrollTo(0,0);
+    }},'Remove'),el('button',{type:'button',class:'btn ghost',onclick:()=>{confirm.hidden=true;}},'Keep it')));
+  out.push(el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:()=>{openBook(null);}},'Back to my books')),
+    el('div',{class:'hero still'},bookCover(b,'lit'),el('span',{},el('b',{role:'heading','aria-level':'2',text:b.title}),el('small',{text:bookCount(b)}),pbar(done,b.toc.length))));
+  const list=el('div',{class:'lessons'});
+  let g='';
+  b.toc.forEach(it=>{
+    if(it.g!==g){g=it.g;if(g) list.append(el('h3',{class:'lessongroup',text:g}));}
+    list.append(SH.item===it.id?lessonCard(b,it):lessonRow(b,it));
+  });
+  out.push(list,el('div',{class:'actions'},
+    el('button',{type:'button',class:'btn ghost',onclick:()=>{
+      const n=b.toc.reduce((a,x)=>Math.max(a,Number(x.id.slice(1))||0),0)+1,u=bookUnit(b,1);
+      const more=Object.assign(clone(b),{updatedAt:Date.now()});
+      more.toc.push({id:'i'+n,t:u[0].toUpperCase()+u.slice(1)+' '+(b.toc.length+1),g:''});
+      COLL.books.items[b.id]=more;enqueue('books',b.id,clone(more));renderShelf();
+    }},(b.unit==='article'?'Add an ':'Add a ')+bookUnit(b,1)),
+    el('button',{type:'button',class:'btn danger',onclick:()=>{confirm.hidden=false;}},'Remove this book')),confirm);
+  return out;
+}
+function doneBtn(b,it){
+  const on=isDone(b,it);
+  return el('button',{type:'button',class:'check',role:'checkbox','aria-checked':String(on),'aria-label':it.t+' done',onclick:()=>toggleLesson(b,it)},svg(ICON_CHECK));
+}
+function lessonRow(b,it){
+  const l=lessonOf(b,it);
+  return el('div',{class:'lesson'},doneBtn(b,it),
+    el('button',{type:'button',class:'open','aria-expanded':'false',onclick:()=>openBook(b.id,it.id)},it.t,l&&lessonHasNotes(l)?el('small',{text:'Notes'}):null));
+}
+function lessonCard(b,it){
+  const st=COLL.lessons,id=lessonId(b,it);
+  if(!st.draft||st.draft.id!==id){
+    commitColl(st);
+    const now=Date.now();
+    st.draft=st.items[id]?clone(st.items[id]):Object.assign(st.cfg.make(),{id:id,book:b.id,item:it.id,title:it.t,createdAt:now,updatedAt:now});
+    st.open=id;
+  }
+  const q=el('button',{type:'button',class:'btn ghost'}),paintQ=()=>{
+    const d=st.draft;q.hidden=!d.qSaved&&!d.question.trim();q.disabled=!!d.qSaved;q.textContent=d.qSaved?'Saved to Questions':'Save to Questions';};
+  q.addEventListener('click',()=>{
+    const d=st.draft;
+    if(d.qSaved||!d.question.trim()) return;
+    d.qSaved=createItem('questions',{text:d.question.trim(),ref:b.title+': '+it.t,fromDate:todayKey(),links:[{coll:'lessons',id:d.id}]});
+    touchColl(st);paintQ();
+  });
+  paintQ();
+  const before=b.toc.slice(0,b.toc.indexOf(it)).filter(x=>!isDone(b,x));
+  return el('section',{class:'sun lessoncard',id:'lessonCard'},
+    el('div',{class:'lesson'},doneBtn(b,it),el('button',{type:'button',class:'open','aria-expanded':'true',onclick:()=>openBook(b.id)},it.t)),
+    LESSON_FIELDS.map(f=>mkControl(f,'ls',(prop,val)=>{st.draft[prop]=val;touchColl(st);if(prop==='question') paintQ();})),
+    el('div',{class:'actions'},q,
+      before.length?el('button',{type:'button',class:'btn ghost',onclick:()=>{before.forEach(x=>setLesson(b,x,l=>{l.done='earlier';}));renderShelf();}},'I already finished the '+(before.length===1?'one':before.length)+' before this'):null));
+}
+function setLesson(b,it,change){
+  const st=COLL.lessons,id=lessonId(b,it),now=Date.now(),open=st.draft&&st.draft.id===id;
+  const l=open?st.draft:st.items[id]?clone(st.items[id]):Object.assign(st.cfg.make(),{id:id,book:b.id,item:it.id,title:it.t,createdAt:now});
+  change(l);
+  l.updatedAt=now;
+  if(open){touchColl(st);commitColl(st);}
+  else{st.items[id]=l;enqueue('lessons',id,clone(l));}
+}
+/* Finishing a chapter also checks off Personal study for today, unless it was done already;
+   taking the tick back undoes that, as long as nothing else was written there. */
+function toggleLesson(b,it){
+  const on=!isDone(b,it),label=b.title+': '+it.t;
+  setLesson(b,it,l=>{l.done=on?todayKey():'';});
+  if(draft.date!==todayKey()) goTo(todayKey());
+  const s=draft.study;
+  if(on&&!s.done){s.done=true;if(!s.ref.trim()) s.ref=label;s.updatedAt=Date.now();touchDay();commitDay();}
+  else if(!on&&s.done&&s.ref===label&&!['note','apply','question'].some(p=>s[p].trim())){s.done=false;s.ref='';touchDay();commitDay();}
+  paintHabits();renderToday();renderShelf();
+}
+/* Today, under Personal study: pick up the book you are in */
+function renderNextBook(){
+  const box=$('nextBook');
+  if(!box) return;
+  const b=shelfBooks().find(bookNext),it=b&&bookNext(b);
+  box.className='nextbook';
+  box.replaceChildren(...(it?[el('div',{},el('b',{text:it.t}),el('p',{class:'hint',text:b.title})),
+    el('button',{type:'button',class:'btn',onclick:()=>openBook(b.id,it.id),'aria-label':'Continue '+b.title},'Continue')]:[]));
+}
+/* Reads an EPUB's title and table of contents: the navigation page (EPUB 3) or toc.ncx (EPUB 2) */
+const FRONT_MATTER=/^(cover( page)?|title page.*|(table of )?contents|.*publishers[’'] page.*|copyright.*|page navigation|landmarks|(list of )?illustrations|(subject |scripture )?index)$/i;
+async function readBookFile(file){
+  const buf=await file.arrayBuffer();
+  const meta=await readZipText(buf,/(\.opf|\.ncx|META-INF\/container\.xml)$/i);
+  const xml=t=>new DOMParser().parseFromString(t,'application/xml');
+  const byTag=(n,t)=>Array.from(n.getElementsByTagNameNS('*',t));
+  const resolve=(base,href)=>{
+    const parts=base.split('/').slice(0,-1);
+    let h=String(href||'').split('#')[0];
+    try{h=decodeURIComponent(h);}catch(e){}
+    h.split('/').forEach(x=>{if(x==='..') parts.pop();else if(x&&x!=='.') parts.push(x);});
+    return parts.join('/');
+  };
+  const root=meta.get('META-INF/container.xml'),named=root&&byTag(xml(root),'rootfile').map(x=>x.getAttribute('full-path'))[0];
+  const opfPath=meta.has(named)?named:Array.from(meta.keys()).find(k=>/\.opf$/i.test(k));
+  if(!opfPath) throw {msg:'That file is not an EPUB book.'};
+  const opf=xml(meta.get(opfPath)),title=dtClean((byTag(opf,'title')[0]||{}).textContent);
+  const items=byTag(opf,'item'),nav=items.find(x=>/(^|\s)nav(\s|$)/.test(x.getAttribute('properties')||''));
+  let tree=[];
+  if(nav){
+    const path=resolve(opfPath,nav.getAttribute('href')),txt=(await readZipText(buf,{test:n=>n===path})).get(path);
+    if(txt){
+      let doc=new DOMParser().parseFromString(txt,'application/xhtml+xml');
+      if(doc.getElementsByTagName('parsererror').length) doc=new DOMParser().parseFromString(txt,'text/html');
+      const navs=byTag(doc,'nav'),toc=navs.find(n=>/(^|\s)toc(\s|$)/.test(n.getAttribute('epub:type')||''))||navs[0];
+      const walk=ol=>Array.from(ol.children).filter(x=>x.localName==='li').map(li=>{
+        const sub=Array.from(li.children).find(x=>x.localName==='ol'),lab=Array.from(li.children).find(x=>x!==sub);
+        const a=lab&&(lab.localName==='a'?lab:lab.querySelector('a'));
+        return {t:dtClean(lab&&lab.textContent),file:a?resolve(path,a.getAttribute('href')):'',kids:sub?walk(sub):[]};
+      });
+      const ol=toc&&byTag(toc,'ol')[0];
+      if(ol) tree=walk(ol);
+    }
+  }
+  const ncxPath=Array.from(meta.keys()).find(k=>/\.ncx$/i.test(k));
+  if(!tree.length&&ncxPath){
+    const map=byTag(xml(meta.get(ncxPath)),'navMap')[0];
+    const walk=n=>Array.from(n.children).filter(x=>x.localName==='navPoint').map(p=>{
+      const own=t=>Array.from(p.children).find(x=>x.localName===t),c=own('content');
+      return {t:dtClean((own('navLabel')||{}).textContent),file:c?resolve(ncxPath,c.getAttribute('src')):'',kids:walk(p)};
+    });
+    if(map) tree=walk(map);
+  }
+  /* headings inside a chapter's own page are not chapters; a part with chapters becomes a heading */
+  const out=[];
+  const flat=(n,g)=>{
+    const kids=n.kids.filter(k=>!n.file||k.file!==n.file||k.kids.length);
+    if(kids.length) kids.forEach(k=>flat(k,n.t||g));
+    else if(n.t) out.push({t:n.t.slice(0,200),g:g.slice(0,120),on:!FRONT_MATTER.test(n.t)});
+  };
+  tree.forEach(n=>flat(n,''));
+  if(!out.length) throw {msg:'Could not find a list of chapters in that file. You can add the book by typing its title below.'};
+  if(out.length>400) out.length=400;
+  const most=re=>out.filter(x=>re.test(x.t)).length>out.length/3;
+  const unit=most(/^lesson\b/i)?'lesson':most(/^(study )?article\b/i)||/watchtower|awake/i.test(title)?'article':most(/^section\b/i)?'section':'chapter';
+  return {title:title||file.name.replace(/\.epub$/i,''),unit:unit,items:out};
 }
 
 /* ---------- Bible read-through ---------- */
@@ -2205,6 +2683,7 @@ function onProgress(snap){
   const pathKey=[S.bible.path,S.bible.topic,JSON.stringify(S.bible.topicDone||{}),S.bible.memorial].join('|');
   if(pathKey!==S.pathKey){S.pathKey=pathKey;if(WK.draft) WK.paint(false);paintHabits();renderToday();}
   if(S.tab==='library'&&S.lib==='bible') renderBible();
+  if(S.tab==='review'&&S.rev==='overview') renderOverview();
   if(S.tab==='week') renderPlanBox();
 }
 
@@ -2691,7 +3170,7 @@ function dailyTextSection(){
   const yNow=new Date().getFullYear();
   const getLinks=el('div',{class:'actions'},[yNow,yNow+1].map(y=>
     el('a',{class:'btn ghost',href:'https://www.jw.org/finder?wtlocale=E&pub=es'+String(y).slice(2),target:'_blank',rel:'noopener noreferrer'},'Get '+y+' from jw.org')));
-  return el('section',{class:'setsec'},
+  return el('section',{class:'setsec',id:'dailyTextSection'},
     el('h3',{text:'Daily text'}),
     el('p',{text:"Load Examining the Scriptures Daily as an EPUB file from jw.org. Each day's scripture then shows in large letters at the top of Today, with the comments."}),
     el('p',{class:'hint',text:window.DSL.syncInfo().mode==='cloud'
@@ -2729,7 +3208,7 @@ function applyDisplay(){
   const st=window.DSL.settings,root=document.documentElement;
   if(st.theme==='light'||st.theme==='dark') root.dataset.theme=st.theme; else delete root.dataset.theme;
   const dark=st.theme==='dark'||(st.theme!=='light'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{m.content=dark?'#0E1618':'#F2F5F4';m.removeAttribute('media');});
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{m.content=dark?'#123F3C':'#125450';m.removeAttribute('media');});
   document.body.style.zoom=st.textSize==='s'?'0.92':st.textSize==='l'?'1.12':'';
   const name=APP_NAMES.indexOf(st.appName)>=0?st.appName:'Study Log';
   const icon=APP_ICONS[st.appIcon]?st.appIcon:'book';
@@ -2740,7 +3219,7 @@ function applyDisplay(){
     const base=new URL('./',location.href).href;
     const icons=icon==='book'?[{src:base+'icon-192.png',sizes:'192x192',type:'image/png'},{src:base+'icon-512.png',sizes:'512x512',type:'image/png'}]
       :[{src:iconPNG(icon,192),sizes:'192x192',type:'image/png'},{src:iconPNG(icon,512),sizes:'512x512',type:'image/png'}];
-    const blob=new Blob([JSON.stringify({name:name,short_name:name,start_url:base,scope:base,display:'standalone',background_color:'#F2F5F4',theme_color:'#1D6B68',icons:icons})],{type:'application/manifest+json'});
+    const blob=new Blob([JSON.stringify({name:name,short_name:name,start_url:base,scope:base,display:'standalone',background_color:'#FFFFFF',theme_color:'#125450',icons:icons})],{type:'application/manifest+json'});
     if(manifestURL) URL.revokeObjectURL(manifestURL);
     manifestURL=URL.createObjectURL(blob);
     const ml=document.querySelector('link[rel="manifest"]');if(ml) ml.href=manifestURL;
@@ -2896,7 +3375,6 @@ function renderSettings(){
     el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>openLib('trash')},'Open Trash'+(nTrash?' ('+nTrash+')':''))));
   box.replaceChildren(
     el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:()=>setTab('today')},'Back to Today')),
-    el('h2',{class:'sect',text:'Settings'}),
     displaySection(D),preferencesSection(),pathSection(),dailyTextSection(),weekSection(D),
     window.SLG?window.SLG.shareSection():null,window.SLG?window.SLG.notifySection():null,remindersSection(),syncSection(D,D.settings),lockSection(D),aiSection(D,D.settings),backupSection(),trashSec,installSection());
 }
@@ -2908,6 +3386,8 @@ function showSyncNote(note){
 /* ---------- tabs ---------- */
 function setTab(t){
   S.tab=t;
+  document.body.dataset.tab=t;
+  paintTitle();
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===t)));
   ['today','week','groups','library','review','settings'].forEach(x=>{$('view-'+x).hidden=x!==t;});
   flushAll();
@@ -2919,12 +3399,15 @@ function setTab(t){
   if(t==='groups'&&window.SLG) window.SLG.show();
 }
 function showRev(){
-  const defs=[['quiz','Quiz'],['verses','Verses'],['month','Month'],['history','History']];
+  const defs=[['overview','Overview'],['quiz','Quiz'],['verses','Verses'],['month','Month'],['history','History']];
   $('revTabs').replaceChildren(...defs.map(d=>el('button',{type:'button',class:'pill','aria-pressed':String(S.rev===d[0]),onclick:()=>{S.rev=d[0];showRev();}},d[1])));
+  $('revOverview').hidden=S.rev!=='overview';
+  renderMastStats();
   $('revQuiz').hidden=S.rev!=='quiz';
   $('revMonth').hidden=S.rev!=='month';
   $('revHistory').hidden=S.rev!=='history';
   $('revVerses').hidden=S.rev!=='verses';
+  if(S.rev==='overview') renderOverview();
   if(S.rev==='verses') renderVerses();
   if(S.rev==='quiz') renderQuiz();
   if(S.rev==='month'){MO.load(S.monthSel);renderMonth();}
@@ -2943,6 +3426,7 @@ function onDays(snap){
   }
   syncDraft();
   renderToday();
+  if(S.tab==='review'){renderMastStats();if(S.rev==='overview') renderOverview();}
   if(S.tab==='week') renderWeekLog();
   if(S.tab==='review'&&S.rev==='history') renderHistory();
   if(S.tab==='review'&&S.rev==='month') renderMonth();
@@ -2954,6 +3438,7 @@ function onWeeks(snap){
   WK.map=overlayOutbox('weeks',m,normWeek);
   WK.sync();
   renderToday();
+  if(S.tab==='review'&&S.rev==='overview') renderOverview();
   if(S.tab==='week') renderWeek();
 }
 function onMonths(snap){
@@ -2967,11 +3452,14 @@ function onMinistry(snap){
   snap.docs.forEach(d=>{const v=d.data();if(v) m[d.id]=normMin(v,d.id);});
   MIN.map=overlayOutbox('ministry',m,normMin);
   MIN.sync();
+  if(S.tab==='review'&&S.rev==='overview') renderOverview();
 }
 function onQuizzes(snap){
   const m={};
   snap.docs.forEach(d=>{const v=d.data();if(v) m[d.id]=normQuiz(v,d.id);});
   S.quizzes=overlayOutbox('quizzes',m,normQuiz);
+  renderNudge();
+  if(S.tab==='review'&&S.rev==='overview') renderOverview();
   if(S.tab==='review'&&S.rev==='quiz'&&Q.phase==='setup'&&!Q.busy) renderQuiz();
   if(S.tab==='review'&&S.rev==='month') renderMonth();
 }
@@ -2987,6 +3475,9 @@ function onColl(st,snap){
   });
   st.items=m;
   syncColl(st);
+  if(st.cfg.custom){refreshShelf();renderNextBook();}
+  if(S.tab==='review'&&S.rev==='overview') renderOverview();
+  renderNudge();
   if(S.tab==='library'&&S.lib===st.cfg.key) renderColl(st);
   renderLibTabs();
   if(S.tab==='review'&&S.rev==='month') renderMonth();
@@ -3133,8 +3624,8 @@ function renderDailyCard(){
     box.hidden=!none;
     box.className='dtcard empty';
     if(none) box.replaceChildren(
-      el('p',{class:'hint',text:'Want the daily text here every day? Load the Examining the Scriptures Daily EPUB file in Settings.'}),
-      el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>setTab('settings')},'Open Settings'));
+      el('p',{class:'hint',text:'Load the Examining the Scriptures Daily EPUB to see the text here every day.'}),
+      el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{setTab('settings');const b=$('dailyTextSection');if(b) b.scrollIntoView({block:'start'});}},'Load the file'));
     return;
   }
   box.hidden=false;
@@ -3381,7 +3872,12 @@ function renderTodayChapters(){
   const memo=memorialEl(draft.date);
   if(readPath()==='topics'&&!offPlan.has(draft.date)){box.replaceChildren(...topicToday().concat(memo?[memo]:[]));return;}
   const chs=todayChapters(draft.date);
-  if(!chs.length){box.replaceChildren(...(memo?[memo]:[]));return;}
+  if(!chs.length){
+    /* nothing planned for this week yet: one tap to the plan */
+    const plan=mondayOf(draft.date)===mondayOf(todayKey())&&!pathText(mondayOf(draft.date))
+      ?el('button',{type:'button',class:'btn ghost',onclick:()=>{S.weekSel=mondayOf(todayKey());setTab('week');}},"Plan this week's reading"):null;
+    box.replaceChildren(...[plan,memo].filter(Boolean));return;
+  }
   box.replaceChildren(el('p',{class:'boxlabel',text:"Today's chapters"}),
     el('div',{class:'todaych'},chs.map(g=>{
       const id='tch-'+g,cb=el('input',{type:'checkbox',id:id});
@@ -3399,7 +3895,7 @@ function renderTodayChapters(){
       });
       return el('div',{class:'chrow'},cb,el('label',{for:id,text:rangeLabel(g,g)}),el('a',{class:'reflink',href:chapterHref(g)},'Open'));
     })),
-    offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?'),memo);
+    offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);expanded.add('bible');paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?')||'',memo||'');
 }
 const dtLine=d=>d.quote+'—'+d.ref+(/[.!?]$/.test(d.ref)?'':'.');
 function fillDtScripture(){
@@ -3530,8 +4026,6 @@ function setupFormatting(){
       target=t;
       if(bar.nextSibling!==t) t.parentNode.insertBefore(bar,t);
       bar.hidden=false;
-    }else if(!bar.contains(t)){
-      bar.hidden=true;
     }
   });
   /* wait until the tap that moved focus has landed, so buttons below don't jump out from under it */
@@ -3572,10 +4066,10 @@ function setupFormatting(){
 
 /* ---------- writing, connections, recovery and discovery ---------- */
 const loadedCollections=new Set();
-const activeItems=st=>Object.values(st.items).filter(i=>!i.deletedAt);
+const activeItems=st=>Object.values(st.items).filter(i=>!i.deletedAt&&(!st.cfg.live||st.cfg.live(i)));
 function validLinks(v){
   return Array.isArray(v)?v.filter(x=>x&&typeof x.coll==='string'&&typeof x.id==='string'&&
-    ['days','notes','questions','verses','prayers','meetings','weeks','months','ministry','quizzes'].includes(x.coll))
+    ['days','notes','questions','verses','prayers','meetings','weeks','months','ministry','quizzes','books','lessons'].includes(x.coll))
     .map(x=>({coll:x.coll,id:x.id,...(['text','bible','study'].includes(x.habit)?{habit:x.habit}:{})})):[];
 }
 function sameLink(a,b){return a.coll===b.coll&&a.id===b.id&&(a.habit||'')===(b.habit||'');}
@@ -3618,6 +4112,7 @@ function preferencesSection(){
 function applyPreferences(){
   document.querySelector('[aria-label="Current streaks"]').hidden=window.DSL.settings.showStreaks===false;
   document.querySelector('.progress').hidden=window.DSL.settings.showProgress===false;
+  renderProgress();
   renderHome();
 }
 /* Today keeps one quiet line here: a reminder only when a backup is overdue */
@@ -3650,6 +4145,8 @@ function openTarget(src){
   }
   const st=Object.values(COLL).find(x=>x.cfg.coll===src.coll);
   if(st){if(!st.items[src.id]||st.items[src.id].deletedAt){setStatus('This entry is in Trash or is no longer available.');return;}
+    if(src.coll==='books'){openBook(src.id);return;}
+    if(src.coll==='lessons'){openBook(st.items[src.id].book,st.items[src.id].item);return;}
     S.lib=st.cfg.key;setTab('library');openItem(st,src.id);return;}
   if(src.coll==='weeks'){S.weekSel=src.id;setTab('week');return;}
   if(src.coll==='months'){S.monthSel=src.id;S.rev='month';setTab('review');return;}
@@ -3663,13 +4160,13 @@ function searchRecords(){
     records.push({src:{coll:'days',id:day.date,habit:h.key},title:item.title||item.ref||h.label,
       label:h.label+' · '+fmtDay(parseKey(day.date)),text:TEXTPROPS.map(p=>item[p]).join('\n'),updatedAt:day.updatedAt});
   }));
-  Object.values(COLL).forEach(st=>activeItems(st).forEach(item=>records.push({src:{coll:st.cfg.coll,id:item.id},title:st.cfg.row(item).title,
+  Object.values(COLL).forEach(st=>activeItems(st).filter(item=>st.cfg.key!=='lessons'||lessonHasNotes(item)).forEach(item=>records.push({src:{coll:st.cfg.coll,id:item.id},title:st.cfg.row(item).title,
     label:st.cfg.plural,text:st.cfg.search(item),updatedAt:item.updatedAt})));
   [[WK,'Week'],[MO,'Month'],[MIN,'Ministry']].forEach(([st,label])=>{
     const map={...st.map};if(st.draft&&st.draft.updatedAt)map[st.id]=st.draft;
     Object.entries(map).forEach(([id,item])=>records.push({src:{coll:st.coll,id},title:label+' · '+id,label,text:Object.values(item).filter(x=>typeof x==='string').join('\n'),updatedAt:item.updatedAt}));
   });
-  Object.values(S.quizzes).forEach(q=>records.push({src:{coll:'quizzes',id:q.id},title:'Quiz · '+q.date,label:'Quiz',text:JSON.stringify(q.results),updatedAt:q.updatedAt}));
+  Object.values(S.quizzes).forEach(q=>records.push({src:{coll:'quizzes',id:q.id},title:'Quiz · '+q.date,label:'Quiz',text:q.results.map(x=>String((x&&x.q)||'')).join('\n'),updatedAt:q.updatedAt}));
   return records.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
 }
 let activeSearchRender=null;
@@ -3835,11 +4332,9 @@ function printNotes(){
   win.document.body.append(button,win.document.importNode(richText(markdown),true));
 }
 function initStudySpace(){
-  const controls=el('div',{class:'study-controls'},
-    el('button',{type:'button',class:'btn ghost',onclick:openSearch},'Search everything'),
-    el('button',{type:'button',class:'btn',onclick:quickNote},'+ Quick note'));
-  document.querySelector('main').before(controls);
-  $('habits').before(el('p',{id:'studyHome',class:'backup-reminder',role:'status',hidden:true}));
+  $('mastBtns').prepend(
+    el('button',{type:'button',class:'round',onclick:openSearch},svg(ICON_SEARCH),el('span',{class:'sr',text:'Search everything'})),
+    el('button',{type:'button',class:'round gold','aria-label':'Quick note',onclick:quickNote},svg(ICON_PLUS)));
   document.querySelectorAll('.editor').forEach(editor=>{
     const st=Object.values(COLL).find(st=>st.ui.editor===editor);
     const connections=el('div',{class:'note-connections'});editor.append(connections);st.ui.connections=connections;
@@ -3857,8 +4352,8 @@ $('wprev').appendChild(svg(ICON_LEFT));
 $('wnext').appendChild(svg(ICON_RIGHT));
 $('mprev').appendChild(svg(ICON_LEFT));
 $('mnext').appendChild(svg(ICON_RIGHT));
-$('prev').addEventListener('click',()=>goTo(keyOf(addDays(parseKey(S.sel),-1))));
-$('next').addEventListener('click',()=>{if(S.sel<todayKey()) goTo(keyOf(addDays(parseKey(S.sel),1)));});
+$('prev').addEventListener('click',()=>goTo(keyOf(addDays(parseKey(S.sel),-7))));
+$('next').addEventListener('click',()=>{const t=todayKey();if(S.sel<t){const k=keyOf(addDays(parseKey(S.sel),7));goTo(k<t?k:t);}});
 $('jumpToday').addEventListener('click',()=>goTo(todayKey()));
 $('wprev').addEventListener('click',()=>goWeek(keyOf(addDays(parseKey(S.weekSel),-7))));
 $('wnext').addEventListener('click',()=>{if(S.weekSel<keyOf(addDays(parseKey(mondayOf(todayKey())),7))) goWeek(keyOf(addDays(parseKey(S.weekSel),7)));});
@@ -3903,7 +4398,7 @@ MO.build($('monthForm'));
 WK.load(S.weekSel);
 MIN.load(minMonth());
 MO.load(S.monthSel);
-WIDE.addEventListener('change',()=>paintHabits());
+WIDE.addEventListener('change',()=>{placeToday();paintHabits();});
 applyDisplay();
 setupLock();
 if(window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyDisplay);
@@ -3911,6 +4406,7 @@ setupFormatting();
 setupMonthGlance();
 dtLoadAll();
 buildHabits();
+placeToday();
 initStudySpace();
 openExpanded();
 paintHabits(true);

@@ -35,7 +35,7 @@ class StudyWorkflows(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def write_note(self, title='Patience', body='Learning to be patient.'):
-        self.page.get_by_role('button', name='+ Quick note', exact=True).click()
+        self.page.get_by_role('button', name='Quick note', exact=True).click()
         self.page.get_by_label('Note title', exact=True).fill(title)
         self.page.get_by_label('Study notes', exact=True).fill(body)
 
@@ -130,13 +130,17 @@ class StudyWorkflows(unittest.TestCase):
         expect(self.page.locator('.collroot:visible .rows')).to_contain_text('Original')
 
     def test_tracking_on_by_default_one_way_to_write_and_layout(self):
+        self.page.get_by_role('button', name='Progress', exact=True).click()
         self.assertTrue(self.page.locator('[aria-label="Current streaks"]').is_visible())
+        self.page.get_by_role('button', name='Today', exact=True).click()
         self.assertTrue(self.page.locator('.progress').is_visible())
         self.assertEqual(self.page.get_by_role('button', name='Write', exact=True).count(), 1)
         self.settings()
         self.page.get_by_label('Show streak counters', exact=True).uncheck()
-        self.page.get_by_role('button', name='Back to Today', exact=True).click()
+        self.page.get_by_role('button', name='Progress', exact=True).click()
+        expect(self.page.locator('#revOverview')).to_contain_text('Keeping on track')
         self.assertTrue(self.page.locator('[aria-label="Current streaks"]').is_hidden())
+        self.page.get_by_role('button', name='Today', exact=True).click()
         for width in [390, 768, 1280]:
             self.page.set_viewport_size({'width': width, 'height': 900})
             self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))

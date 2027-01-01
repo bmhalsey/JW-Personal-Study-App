@@ -394,7 +394,7 @@ function show(){
 }
 function msgEl(){return G.msg?el('p',{class:'gmsg',role:'status',text:G.msg}):null;}
 function signedOutView(){
-  return [el('h2',{class:'sect',text:'Groups'}),
+  return [
     el('section',{class:'gcard'},
       G.invite?el('p',{},el('b',{text:"You've been invited to join a group."}),' Sign in, or create an account, to join it.'):null,
       el('p',{text:"Study alongside family and friends. Each group sees the daily text comments you share, and how everyone's doing. Your personal study, prayer list and other notes are never shared."}),
@@ -409,7 +409,7 @@ function nameField(id){
   return A.labeled('Your name, as others in the group will see it',i);
 }
 function listView(){
-  const kids=[el('div',{class:'ghead'},el('h2',{class:'sect',text:'Groups'})),
+  const kids=[
     el('p',{class:'hint gintro',text:"Study alongside family and friends. Each group sees the daily text comments you share, and how everyone's doing."}),msgEl()];
   const inv=G.invite;
   if(inv){
