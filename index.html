@@ -74,7 +74,8 @@ button,input,textarea,select{font-family:inherit}
 /* the band is as wide as the screen; its border image fills the space outside the column */
 .mast{display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top,0px)) 0 16px;background:var(--band);color:var(--on-band);border-image:conic-gradient(var(--band) 0 0) fill 0//0 100vmax}
 .mast-top{display:flex;align-items:center;gap:8px}
-.mast-top h1{flex:1;min-width:0;margin:0;font:800 25px/1.1 var(--font-display);letter-spacing:-.01em}
+.mast-top h1{flex:1;min-width:0;white-space:nowrap;margin:0;font:800 25px/1.1 var(--font-display);letter-spacing:-.01em}
+@media (max-width:350px){.mast-top h1{font-size:21px}.mast-btns{gap:3px}}
 .mast-btns{display:flex;gap:6px;flex:none}
 .round{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--band-deep);color:var(--on-band);cursor:pointer}
 .round.gold{background:var(--sun);color:var(--on-sun)}
@@ -85,7 +86,7 @@ button,input,textarea,select{font-family:inherit}
 .status.err{color:var(--sun);font-weight:600}
 .mast .link{color:var(--on-band)}
 .mast .note{background:var(--band-deep);color:var(--on-band)}
-body:not([data-tab="today"]) .mast .progress,body:not([data-tab="today"]) #dayStrip,body:not([data-tab="today"]) .mast .jump,body:not([data-tab="review"]) #mastStats{display:none}
+body:not([data-view="today"]) .mast .progress,body:not([data-view="today"]) #dayStrip,body:not([data-view="today"]) .mast .jump,body:not([data-view="review"]) #mastStats{display:none}
 /* the week on Today: a day is gold when all three are done */
 .daystrip{display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:end;gap:2px;margin-inline:-8px}
 .stripnav{height:44px;padding:0;border:0;background:none;color:var(--on-band);display:grid;place-items:center;cursor:pointer}
@@ -120,8 +121,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .tabs svg{box-sizing:content-box;padding:3px 16px;border-radius:99px}
 .tabs button[aria-current="true"]{color:var(--accent);font-weight:700}
 .tabs button[aria-current="true"] svg{background:var(--sun);color:var(--on-sun)}
-/* out of the way while the phone's keyboard is open */
-@media (pointer:coarse) and (max-width:999px){body:has(textarea:focus,input[type=text]:focus,input[type=search]:focus,input[type=password]:focus) .tabs{display:none}}
+/* out of the way while the phone's keyboard is open (watchKeyboard in app.js) */
+body.typing .tabs{display:none}
 
 .view{display:flex;flex-direction:column;gap:16px}
 .view>*{min-width:0}

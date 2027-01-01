@@ -230,6 +230,90 @@ class ProgressAndBooks(unittest.TestCase):
         expect(self.page.locator('#mastStats')).to_contain_text('3full days in a row')
         expect(self.page.locator('.year')).to_be_visible()
 
+    def slow(self, coll, ms=1500):
+        # the first answer for one collection arrives late, as it can when syncing
+        self.page.add_init_script('''window.addEventListener('DOMContentLoaded',()=>{});
+          let dsl;Object.defineProperty(window,'DSL',{configurable:true,get:()=>dsl,set:v=>{dsl=v;const c=v.connect;
+          v.connect=async()=>{const r=await c();const root=r.root;return {...r,root:{collection:n=>{const x=root.collection(n);
+            if(n!=='%s') return x;
+            return {doc:id=>x.doc(id),orderBy:(f,d)=>{const q=x.orderBy(f,d);const late=s=>fn=>s(v=>setTimeout(()=>fn(v),%d));
+              return {onSnapshot:late(q.onSnapshot),limit:k=>({onSnapshot:late(q.limit(k).onSnapshot)})};}};}}};};}});''' % (coll, ms))
+
+    def seed_book(self):
+        self.seed('books', 'b', {'title': 'Sample Book', 'unit': 'chapter', 'toc': [{'id': 'i1', 't': 'Chapter 1', 'g': ''}, {'id': 'i2', 't': 'Chapter 2', 'g': ''}], 'createdAt': 1, 'updatedAt': 1})
+
+    def test_writing_before_notes_arrive_keeps_them(self):
+        self.seed_book()
+        self.seed('lessons', 'b-i1', {'book': 'b', 'item': 'i1', 'title': 'Chapter 1', 'learned': 'Precious notes', 'createdAt': 1, 'updatedAt': 1})
+        self.slow('lessons')
+        self.page.goto(URL)
+        self.button('Continue Sample Book').click()
+        expect(self.page.get_by_label('What I learned', exact=True)).to_have_value('')
+        self.page.locator('#ls-apply').fill('Something new')
+        self.page.wait_for_timeout(3200)
+        note = self.docs('lessons')[0]
+        self.assertEqual((note['learned'], note['apply']), ('Precious notes', 'Something new'))
+        expect(self.page.get_by_label('What I learned', exact=True)).to_have_value('Precious notes')
+
+    def test_ticking_a_chapter_before_today_arrives_keeps_todays_study(self):
+        self.seed_book()
+        today = self.day(0)
+        self.seed('days', today, {'date': today, 'study': {'done': False, 'ref': 'Patience', 'note': 'My study'}, 'createdAt': 1, 'updatedAt': 1})
+        self.slow('days')
+        self.page.goto(URL)
+        self.button('Library').click()
+        self.page.locator('#shelf .hero').click()
+        self.page.get_by_role('checkbox', name='Chapter 1 done').click()
+        self.page.wait_for_timeout(2800)
+        study = self.docs('days')[0]['study']
+        self.assertEqual((study['done'], study['ref'], study['note']), (True, 'Patience', 'My study'))
+
+    def test_unticking_one_of_two_chapters_keeps_the_day(self):
+        self.add_by_hand()
+        for name in ('Chapter 1', 'Chapter 2', 'Chapter 1'):
+            self.page.get_by_role('checkbox', name=name + ' done').click()
+        self.button('Today').click()
+        expect(self.page.locator('#progressText')).to_contain_text('1 of 3 done')
+
+    def test_epub_part_that_links_to_its_first_chapter(self):
+        li = lambda f, t, kids='': f'<li><a href="{f}">{t}</a>{kids and "<ol>" + kids + "</ol>"}</li>'
+        nav = lambda body: {'OEBPS/content.opf': OPF % '<item id="n" href="t.xhtml" properties="nav"/>',
+                            'OEBPS/t.xhtml': f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>{body}</ol></nav></body></html>'}
+        names = self.page.locator('.pickrows label')
+        self.add_file(nav(li('1.x', 'Part One', li('1.x', '<img src="a.png" alt="Chapter 1"/>') + li('2.x', 'Chapter 2'))))
+        expect(names).to_have_text(['Chapter 1', 'Chapter 2'])
+        self.button('Back to my books').click()
+        self.add_file(nav(li('a.x#p', 'Part One', li('a.x#1', 'Chapter 1') + li('a.x#2', 'Chapter 2'))))
+        expect(names).to_have_text(['Chapter 1', 'Chapter 2'])
+
+    def test_right_answers_on_the_same_day_do_not_retire_a_question(self):
+        at = self.page.evaluate('Date.now()-4*86400000')
+        for i, verdict in enumerate(['incorrect', 'correct', 'correct', 'correct']):
+            self.seed('quizzes', f'q{i}', {'date': self.day(4), 'scope': 'week', 'score': 0, 'total': 1, 'createdAt': at + i, 'updatedAt': at + i,
+                                          'results': [{'q': 'What is patience?', 'verdict': verdict, 'key': 'Waiting.', 'source': 's'}]})
+        self.open()
+        expect(self.page.locator('#reviewNudge')).to_contain_text('1 question')
+
+    def test_group_invite_badge_stays_on_its_button(self):
+        self.page.goto(URL + '/?join=K7MQ4RXA', wait_until='networkidle')
+        expect(self.page.locator('.tabs .badge')).to_have_count(1)
+        self.assertIsNone(self.page.locator('body').get_attribute('aria-label'))
+
+    def test_keyboard_keeps_its_place_and_date_fits(self):
+        self.add_by_hand()
+        box = self.page.get_by_role('checkbox', name='Chapter 2 done')
+        box.focus()
+        self.page.keyboard.press('Space')
+        expect(box).to_have_attribute('aria-checked', 'true')
+        expect(box).to_be_focused()
+        self.page.set_viewport_size({'width': 320, 'height': 700})
+        self.button('Today').click()
+        for day in range(7):
+            b = self.page.locator('#stripDays button').nth(day)
+            if b.is_enabled():
+                b.click()
+                self.assertFalse(self.page.evaluate("(()=>{const h=document.getElementById('pageTitle');return h.scrollWidth>h.clientWidth;})()"))
+
     def test_no_sideways_scroll_or_covered_buttons(self):
         self.add_by_hand('A very long book title that keeps going so the layout has to wrap it somewhere sensible')
         for width in (320, 390, 768, 1280):

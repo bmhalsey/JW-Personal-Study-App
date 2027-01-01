@@ -360,7 +360,7 @@ function markSeen(gid){
   lsSet('sl.hearts',hs);
 }
 function badge(){
-  const tab=document.querySelector('[data-tab="groups"]');
+  const tab=document.querySelector('.tabs [data-tab="groups"]');
   if(!tab) return;
   let n=0;
   sortedGroups().forEach(g=>{if(!(A.tab()==='groups'&&G.view.mode==='feed'&&G.view.gid===g.id)) n+=unseen(g.id);});

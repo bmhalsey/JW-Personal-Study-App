@@ -827,8 +827,21 @@ function commitColl(st){
   clearTimeout(st.timer);st.timer=null;
   if(!st.draft) return;
   const p=clone(st.draft);
+  if(st.cfg.key==='lessons'){saveLesson(st.base,p);return;}
   st.items[p.id]=p;
   enqueue(st.cfg.coll,p.id,p);
+}
+/* A chapter's notes always have the same id, so a device that has not caught up yet must not
+   write blanks over them: only the boxes that changed are sent. */
+function saveLesson(before,p){
+  const st=COLL.lessons,keys=LESSON_FIELDS.map(f=>f.prop).concat('done','qSaved').filter(k=>p[k]!==((before||{})[k]||''));
+  st.base=clone(p);
+  if(!keys.length) return;
+  const write={id:p.id,book:p.book,item:p.item,title:p.title,updatedAt:p.updatedAt};
+  if(!st.items[p.id]) write.createdAt=p.createdAt;
+  keys.forEach(k=>{write[k]=p[k];});
+  st.items[p.id]=p;
+  enqueue('lessons',p.id,p,write);
 }
 function openItem(st,id,tpl){
   const cfg=st.cfg;
@@ -938,6 +951,10 @@ function renderColl(st){
 function syncColl(st){
   if(!st.draft||st.timer!==null||writing||pending.has(st.cfg.coll+'/'+st.draft.id)) return;
   const r=st.items[st.draft.id];
+  if(st.cfg.key==='lessons'){
+    if(r&&r.updatedAt>=st.draft.updatedAt){st.draft=clone(r);st.base=clone(r);paintLesson(false);}
+    return;
+  }
   if(r&&r.updatedAt>st.draft.updatedAt){st.draft=clone(r);paintEditor(st,false);}
 }
 function createItem(key,fields){
@@ -1399,7 +1416,7 @@ function renderProgress(){
   const m=eff(),n=doneCount(draft),t=todayKey();
   const diff=Math.round((parseKey(t)-parseKey(S.sel))/86400000);
   const run=S.sel===t&&window.DSL.settings.showStreaks!==false?fullStreak(m):0;
-  $('progressText').textContent=[diff===0?'':diff===1?'Yesterday':diff+' days ago',n===3?'All three done':n+' of 3 done',run>1?run+' days in a row':''].filter(Boolean).join(' · ');
+  $('progressText').textContent=[diff===0?'':diff===1?'Yesterday':diff+' days ago',window.DSL.settings.showProgress===false?'':n===3?'All three done':n+' of 3 done',run>1?run+' days in a row':''].filter(Boolean).join(' · ');
   const mon=parseKey(mondayOf(S.sel)),track=window.DSL.settings.showProgress!==false;
   const days=[0,1,2,3,4,5,6].map(i=>addDays(mon,i)),focus=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.day:null;
   $('stripDays').replaceChildren(...days.map(d=>{
@@ -1415,6 +1432,8 @@ function renderProgress(){
 function paintTitle(){
   $('pageTitle').textContent=S.tab==='today'?parseKey(S.sel).toLocaleDateString(undefined,{weekday:'long',month:WIDE.matches?'long':'short',day:'numeric'})
     :{week:'Week',groups:'Groups',library:'Library',review:'Progress',settings:'Settings'}[S.tab];
+  const h=$('pageTitle');
+  if(S.tab==='today'&&h.scrollWidth>h.clientWidth) h.textContent=parseKey(S.sel).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
 }
 function renderToday(){
   const t=todayKey();
@@ -1715,16 +1734,20 @@ function goMonth(delta){
 /* Questions you missed come back: 3 days later, then 7, then 14 as you get them right. This is
    worked out from your saved quizzes, so it follows you between devices. */
 const RETRY_DAYS=[3,7,14];
+/* getting it right again before it is due does not count towards putting it away */
+const retryDue=(c,day)=>c.level<RETRY_DAYS.length&&keyOf(addDays(parseKey(c.last),RETRY_DAYS[c.level]))<=day;
 function retryQuestions(){
   const seen=new Map(),t=todayKey();
   Object.values(S.quizzes).sort((a,b)=>a.createdAt-b.createdAt).forEach(z=>z.results.forEach(x=>{
     if(!x||!x.q||!/^\d{4}-\d\d-\d\d$/.test(z.date)) return;
-    const id=x.q+'|'+(x.source||''),c=seen.get(id)||{q:String(x.q),source:String(x.source||''),key:'',level:0,missed:false,last:''};
+    const id=x.q+'|'+(x.source||''),c=seen.get(id)||{q:String(x.q),source:String(x.source||''),key:'',book:'',level:0,missed:false,last:''};
     if(x.key) c.key=String(x.key);
-    if(x.verdict==='correct'){if(c.missed) c.level++;}else{c.missed=true;c.level=0;}
-    c.last=z.date;seen.set(id,c);
+    if(x.book) c.book=String(x.book);
+    if(x.verdict!=='correct'){c.missed=true;c.level=0;c.last=z.date;}
+    else if(c.missed&&retryDue(c,z.date)){c.level++;c.last=z.date;}
+    seen.set(id,c);
   }));
-  return Array.from(seen.values()).filter(c=>c.missed&&c.key&&c.level<RETRY_DAYS.length&&keyOf(addDays(parseKey(c.last),RETRY_DAYS[c.level]))<=t)
+  return Array.from(seen.values()).filter(c=>{const b=COLL.books.items[c.book];return c.missed&&c.key&&retryDue(c,t)&&!(b&&b.deletedAt);})
     .sort((a,b)=>a.last.localeCompare(b.last));
 }
 /* the sets you can be quizzed on; books join once you have written notes on a chapter */
@@ -1971,7 +1994,7 @@ function skipQ(){
 }
 function nextQ(){
   const it=Q.items[Q.i];
-  Q.results.push({q:it.q,key:it.key,source:it.source,verdict:Q.feedback?Q.feedback.verdict:'missed'});
+  Q.results.push({q:it.q,key:it.key,source:it.source,book:it.book||(Q.scope.indexOf('book:')===0?Q.scope.slice(5):''),verdict:Q.feedback?Q.feedback.verdict:'missed'});
   Q.feedback=null;Q.answer='';Q.msg='';Q.reveal=false;
   if(Q.i+1>=Q.items.length) finishQuiz(); else {Q.i++;renderQuiz();}
 }
@@ -1984,7 +2007,7 @@ function finishQuiz(){
   const score=Q.results.reduce((a,r)=>a+(r.verdict==='correct'?1:r.verdict==='partial'?0.5:0),0);
   const now=Date.now();
   const id=newId('quizzes');
-  const doc={id:id,date:todayKey(),scope:Q.scope,total:Q.results.length,score:score,results:Q.results.map(r=>({q:cut(r.q,300),verdict:r.verdict,source:cut(r.source,160),key:String(r.key||'').slice(0,1500)})),createdAt:now,updatedAt:now};
+  const doc={id:id,date:todayKey(),scope:Q.scope,total:Q.results.length,score:score,results:Q.results.map(r=>({q:cut(r.q,300),verdict:r.verdict,source:cut(r.source,160),book:r.book||'',key:String(r.key||'').slice(0,1500)})),createdAt:now,updatedAt:now};
   S.quizzes[id]=normQuiz(doc,id);
   enqueue('quizzes',id,clone(doc));
   Q.score=score;
@@ -1994,6 +2017,12 @@ function finishQuiz(){
 }
 
 /* ---------- progress: the overview ---------- */
+/* leaves a quiz you are in the middle of alone; a finished one makes way for the next */
+function openQuiz(retry){
+  if(Q.phase==='done') Object.assign(Q,{phase:'setup',items:[],results:[],msg:''});
+  if(Q.phase==='setup'&&!Q.busy&&retry) Q.scope='retry';
+  goReview('quiz');
+}
 function goReview(rev){S.rev=rev;setTab('review');window.scrollTo(0,0);}
 /* one quiet line on Today, only when something is ready to go over again */
 function renderNudge(){
@@ -2004,13 +2033,15 @@ function renderNudge(){
   if(box.hidden) return;
   const parts=[v?v+(v===1?' verse':' verses'):'',q?q+(q===1?' question':' questions'):''].filter(Boolean);
   box.replaceChildren(el('p',{text:parts.join(' and ')+' ready to review'}),
-    el('button',{type:'button',class:'btn',onclick:()=>{if(v&&!q) goReview('verses');else if(q&&!v){Q.scope='retry';goReview('quiz');}else goReview('overview');}},'Review'));
+    el('button',{type:'button',class:'btn',onclick:()=>{if(v&&!q) goReview('verses');else if(q&&!v) openQuiz(true);else goReview('overview');}},'Review'));
 }
+/* boxes you write in, leaving out references and scriptures the app can fill in by itself */
+const WRITTEN=TEXTPROPS.filter(p=>!['ref','vtext','verse','help'].includes(p));
 const yearDays=(m,y)=>Object.keys(m).filter(k=>k.slice(0,4)===String(y)&&k<=todayKey());
 function renderMastStats(){
   const m=eff(),y=new Date().getFullYear(),days=yearDays(m,y);
   const inY=i=>i.createdAt&&new Date(i.createdAt).getFullYear()===y;
-  const notes=days.reduce((a,k)=>a+HABITS.filter(hb=>TEXTPROPS.some(p=>m[k][hb.key][p].trim())).length,0)
+  const notes=days.reduce((a,k)=>a+HABITS.filter(hb=>WRITTEN.some(p=>m[k][hb.key][p].trim())).length,0)
     +['notes','meetings'].reduce((a,c)=>a+activeItems(COLL[c]).filter(inY).length,0)+activeItems(COLL.lessons).filter(l=>inY(l)&&lessonHasNotes(l)).length;
   const full=days.filter(k=>doneCount(m[k])===3).length,run=fullStreak(m);
   const set=window.DSL.settings;
@@ -2073,13 +2104,13 @@ function renderOverview(){
   const months=[];
   for(let i=0;i<=new Date().getMonth();i++){const k=y+'-'+pad(i+1);months.push({now:i===new Date().getMonth(),w:(MIN.draft&&MIN.id===k?MIN.draft:MIN.map[k])||{}});}
   add('Shared in the ministry',tally(months,['shared']),' months');
-  box.replaceChildren(...[
+  keepFocus(box,()=>box.replaceChildren(...[
     el('section',{class:'sun'},el('h2',{class:'h2',text:'Review'}),
       el('div',{class:'pick2'},
-        el('button',{type:'button',class:'pick',onclick:()=>{if(Q.phase==='setup'&&q) Q.scope='retry';goReview('quiz');}},el('b',{text:'Quiz me'}),q?q+' to try again':'From your own notes'),
+        el('button',{type:'button',class:'pick',onclick:()=>openQuiz(q>0)},el('b',{text:'Quiz me'}),q?q+' to try again':'From your own notes'),
         el('button',{type:'button',class:'pick',onclick:()=>goReview('verses')},el('b',{text:'Review verses'}),v?v+' ready today':'None due today'))),
     window.DSL.settings.showProgress===false?null:yearCalendar(),
-    el('section',{class:'block'},el('h2',{class:'h2',text:'Keeping on track'}),rows)].filter(Boolean));
+    el('section',{class:'block'},el('h2',{class:'h2',text:'Keeping on track'}),rows)].filter(Boolean)));
 }
 
 /* ---------- the bookshelf ----------
@@ -2137,13 +2168,22 @@ function paintLesson(force){
   const d=COLL.lessons.draft;
   if(d&&$('ls-learned')) LESSON_FIELDS.forEach(f=>paintControl(f,'ls',d[f.prop],force,d));
 }
+/* keeps the keyboard or screen reader's place when part of the page is drawn again */
+function keepFocus(box,draw){
+  const a=document.activeElement,was=a&&box.contains(a)?(a.dataset.k||a.getAttribute('aria-label')||a.textContent):null;
+  draw();
+  if(was===null||box.contains(document.activeElement)) return;
+  let to=Array.from(box.querySelectorAll('button')).find(x=>!x.disabled&&(x.dataset.k||x.getAttribute('aria-label')||x.textContent)===was);
+  if(!to){to=box.querySelector('h2,[role=heading]');if(to) to.tabIndex=-1;}
+  if(to) to.focus({preventScroll:true});
+}
 function renderShelf(){
   let box=$('shelf');
   if(!box){box=el('div',{id:'shelf',class:'view'});$('libBody').append(box);}
   box.hidden=S.lib!=='shelf';
   const b=SH.book&&COLL.books.items[SH.book];
   const kids=SH.add?addBookView():b&&!b.deletedAt?bookView(b):shelfView();
-  box.replaceChildren(...kids.flat().filter(Boolean));
+  keepFocus(box,()=>box.replaceChildren(...kids.flat().filter(Boolean)));
   SH.look=shelfLook();
   paintLesson(true);
 }
@@ -2241,9 +2281,9 @@ function bookView(b){
   });
   out.push(list,el('div',{class:'actions'},
     el('button',{type:'button',class:'btn ghost',onclick:()=>{
-      const n=b.toc.reduce((a,x)=>Math.max(a,Number(x.id.slice(1))||0),0)+1,u=bookUnit(b,1);
+      const u=bookUnit(b,1);
       const more=Object.assign(clone(b),{updatedAt:Date.now()});
-      more.toc.push({id:'i'+n,t:u[0].toUpperCase()+u.slice(1)+' '+(b.toc.length+1),g:''});
+      more.toc.push({id:'x'+Date.now().toString(36),t:u[0].toUpperCase()+u.slice(1)+' '+(b.toc.length+1),g:''});
       COLL.books.items[b.id]=more;enqueue('books',b.id,clone(more));renderShelf();
     }},(b.unit==='article'?'Add an ':'Add a ')+bookUnit(b,1)),
     el('button',{type:'button',class:'btn danger',onclick:()=>{confirm.hidden=false;}},'Remove this book')),confirm);
@@ -2256,15 +2296,15 @@ function doneBtn(b,it){
 function lessonRow(b,it){
   const l=lessonOf(b,it);
   return el('div',{class:'lesson'},doneBtn(b,it),
-    el('button',{type:'button',class:'open','aria-expanded':'false',onclick:()=>openBook(b.id,it.id)},it.t,l&&lessonHasNotes(l)?el('small',{text:'Notes'}):null));
+    el('button',{type:'button',class:'open','data-k':'open-'+it.id,'aria-expanded':'false',onclick:()=>openBook(b.id,it.id)},it.t,l&&lessonHasNotes(l)?el('small',{text:'Notes'}):null));
 }
 function lessonCard(b,it){
   const st=COLL.lessons,id=lessonId(b,it);
   if(!st.draft||st.draft.id!==id){
     commitColl(st);
     const now=Date.now();
-    st.draft=st.items[id]?clone(st.items[id]):Object.assign(st.cfg.make(),{id:id,book:b.id,item:it.id,title:it.t,createdAt:now,updatedAt:now});
-    st.open=id;
+    st.draft=st.items[id]?clone(st.items[id]):Object.assign(st.cfg.make(),{id:id,book:b.id,item:it.id,title:it.t,createdAt:now,updatedAt:0});
+    st.base=clone(st.draft);st.open=id;
   }
   const q=el('button',{type:'button',class:'btn ghost'}),paintQ=()=>{
     const d=st.draft;q.hidden=!d.qSaved&&!d.question.trim();q.disabled=!!d.qSaved;q.textContent=d.qSaved?'Saved to Questions':'Save to Questions';};
@@ -2277,7 +2317,7 @@ function lessonCard(b,it){
   paintQ();
   const before=b.toc.slice(0,b.toc.indexOf(it)).filter(x=>!isDone(b,x));
   return el('section',{class:'sun lessoncard',id:'lessonCard'},
-    el('div',{class:'lesson'},doneBtn(b,it),el('button',{type:'button',class:'open','aria-expanded':'true',onclick:()=>openBook(b.id)},it.t)),
+    el('div',{class:'lesson'},doneBtn(b,it),el('button',{type:'button',class:'open','data-k':'open-'+it.id,'aria-expanded':'true',onclick:()=>{commitColl(st);st.draft=null;st.open=null;SH.item=null;renderShelf();}},it.t)),
     LESSON_FIELDS.map(f=>mkControl(f,'ls',(prop,val)=>{st.draft[prop]=val;touchColl(st);if(prop==='question') paintQ();})),
     el('div',{class:'actions'},q,
       before.length?el('button',{type:'button',class:'btn ghost',onclick:()=>{before.forEach(x=>setLesson(b,x,l=>{l.done='earlier';}));renderShelf();}},'I already finished the '+(before.length===1?'one':before.length)+' before this'):null));
@@ -2288,18 +2328,34 @@ function setLesson(b,it,change){
   change(l);
   l.updatedAt=now;
   if(open){touchColl(st);commitColl(st);}
-  else{st.items[id]=l;enqueue('lessons',id,clone(l));}
+  else{const base=st.base;saveLesson(st.items[id],l);st.base=base;}
 }
 /* Finishing a chapter also checks off Personal study for today, unless it was done already;
    taking the tick back undoes that, as long as nothing else was written there. */
 function toggleLesson(b,it){
   const on=!isDone(b,it),label=b.title+': '+it.t;
   setLesson(b,it,l=>{l.done=on?todayKey():'';});
-  if(draft.date!==todayKey()) goTo(todayKey());
+  creditStudy(on?label:null,label);
+  renderShelf();
+}
+/* If today's own entry has not arrived yet, the tick waits for it (see onDays) instead of
+   being saved over what is already there. */
+function creditStudy(done,undone){
+  if(!S.daysLoaded||(!S.fresh&&navigator.onLine)){S.studyCredit=done;return;}
+  S.studyCredit=null;
+  const t=todayKey();
+  if(draft.date!==t) goTo(t);
   const s=draft.study;
-  if(on&&!s.done){s.done=true;if(!s.ref.trim()) s.ref=label;s.updatedAt=Date.now();touchDay();commitDay();}
-  else if(!on&&s.done&&s.ref===label&&!['note','apply','question'].some(p=>s[p].trim())){s.done=false;s.ref='';touchDay();commitDay();}
-  paintHabits();renderToday();renderShelf();
+  if(done){
+    if(s.done) return;
+    s.done=true;if(!s.ref.trim()) s.ref=done;
+  }else{
+    if(!s.done||s.ref!==undone||['note','apply','question'].some(p=>s[p].trim())) return;
+    const other=activeItems(COLL.lessons).find(l=>l.done===t);
+    if(other) s.ref=COLL.books.items[other.book].title+': '+other.title; else{s.done=false;s.ref='';}
+  }
+  s.updatedAt=Date.now();touchDay();commitDay();
+  paintHabits();renderToday();
 }
 /* Today, under Personal study: pick up the book you are in */
 function renderNextBook(){
@@ -2339,7 +2395,8 @@ async function readBookFile(file){
       const walk=ol=>Array.from(ol.children).filter(x=>x.localName==='li').map(li=>{
         const sub=Array.from(li.children).find(x=>x.localName==='ol'),lab=Array.from(li.children).find(x=>x!==sub);
         const a=lab&&(lab.localName==='a'?lab:lab.querySelector('a'));
-        return {t:dtClean(lab&&lab.textContent),file:a?resolve(path,a.getAttribute('href')):'',kids:sub?walk(sub):[]};
+        const img=lab&&lab.querySelector('img[alt]');
+        return {t:dtClean(lab&&lab.textContent)||dtClean(img&&img.getAttribute('alt')),file:a?resolve(path,a.getAttribute('href')):'',kids:sub?walk(sub):[]};
       });
       const ol=toc&&byTag(toc,'ol')[0];
       if(ol) tree=walk(ol);
@@ -2356,8 +2413,11 @@ async function readBookFile(file){
   }
   /* headings inside a chapter's own page are not chapters; a part with chapters becomes a heading */
   const out=[];
+  const files=new Set(),seeFiles=n=>{if(n.file) files.add(n.file);n.kids.forEach(seeFiles);};
+  tree.forEach(seeFiles);
+  const outside=(n,f)=>n.kids.some(k=>k.file!==f||outside(k,f));
   const flat=(n,g)=>{
-    const kids=n.kids.filter(k=>!n.file||k.file!==n.file||k.kids.length);
+    const kids=!n.file||files.size<2||outside(n,n.file)?n.kids:[];
     if(kids.length) kids.forEach(k=>flat(k,n.t||g));
     else if(n.t) out.push({t:n.t.slice(0,200),g:g.slice(0,120),on:!FRONT_MATTER.test(n.t)});
   };
@@ -3386,9 +3446,9 @@ function showSyncNote(note){
 /* ---------- tabs ---------- */
 function setTab(t){
   S.tab=t;
-  document.body.dataset.tab=t;
+  document.body.dataset.view=t;
   paintTitle();
-  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===t)));
+  document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===t)));
   ['today','week','groups','library','review','settings'].forEach(x=>{$('view-'+x).hidden=x!==t;});
   flushAll();
   if(t==='today') renderHome();
@@ -3425,6 +3485,7 @@ function onDays(snap){
     if(!writing&&dayTimer===null&&pending.size===0) updateSyncStatus();
   }
   syncDraft();
+  if(S.studyCredit) creditStudy(S.studyCredit);
   renderToday();
   if(S.tab==='review'){renderMastStats();if(S.rev==='overview') renderOverview();}
   if(S.tab==='week') renderWeekLog();
@@ -3466,7 +3527,7 @@ function onQuizzes(snap){
 function onColl(st,snap){
   const m={};
   snap.docs.forEach(d=>{const v=d.data();if(v) m[d.id]=st.cfg.norm(v,d.id);});
-  window.DSL.outbox().filter(it=>it.coll===st.cfg.coll&&it.data).forEach(it=>{m[it.id]=st.cfg.norm(it.data,it.id);});
+  window.DSL.outbox().filter(it=>it.coll===st.cfg.coll&&it.data).forEach(it=>{m[it.id]=st.cfg.norm(it.merge&&m[it.id]?Object.assign({},m[it.id],it.data):it.data,it.id);});
   if(st.draft&&(st.timer!==null||pending.has(st.cfg.coll+'/'+st.draft.id))) m[st.draft.id]=clone(st.draft);
   pending.forEach(it=>{
     if(it.coll!==st.cfg.coll) return;
@@ -4111,7 +4172,6 @@ function preferencesSection(){
 }
 function applyPreferences(){
   document.querySelector('[aria-label="Current streaks"]').hidden=window.DSL.settings.showStreaks===false;
-  document.querySelector('.progress').hidden=window.DSL.settings.showProgress===false;
   renderProgress();
   renderHome();
 }
@@ -4342,8 +4402,25 @@ function initStudySpace(){
   applyPreferences();
   window.addEventListener('dsl-sync',updateSyncStatus);
   window.addEventListener('pagehide',flushAll);
-  document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();if(!document.querySelector('dialog[open]'))openSearch();}});
+  document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();if(!document.body.classList.contains('locked')&&!document.querySelector('dialog[open]'))openSearch();}});
 }
+
+/* the phone's keyboard is open when a box has the focus and the visible page got much shorter */
+function watchKeyboard(){
+  const vv=window.visualViewport;
+  if(!vv||!window.matchMedia('(pointer:coarse)').matches) return;
+  let tall=0,wide=0;
+  const check=()=>{
+    const now=vv.height*vv.scale,a=document.activeElement;
+    if(window.innerWidth!==wide){wide=window.innerWidth;tall=0;}
+    tall=Math.max(tall,now);
+    document.body.classList.toggle('typing',tall-now>150&&!!a&&/^(INPUT|TEXTAREA)$/.test(a.tagName));
+  };
+  vv.addEventListener('resize',check);
+  document.addEventListener('focusin',check);
+  check();
+}
+watchKeyboard();
 
 /* ---------- wiring ---------- */
 $('prev').appendChild(svg(ICON_LEFT));
@@ -4375,7 +4452,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') r.update().catch(()=>{});});
   }).catch(()=>{});
 }
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
+document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
 $('histSearch').addEventListener('input',e=>{S.hq=e.target.value;S.histLimit=30;renderHistory();});
 $('more').addEventListener('click',()=>{S.histLimit+=30;renderHistory();});
 document.addEventListener('visibilitychange',()=>{
