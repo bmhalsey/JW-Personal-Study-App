@@ -107,6 +107,8 @@ class Groups(unittest.TestCase):
 
     def setUp(self):
         self.context = self.browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce', service_workers='block')
+        # never the real Firebase scripts on top of the stand-in (they load where the internet is open)
+        self.context.route('**/firebasejs/**', lambda route: route.abort())
         self.page = self.context.new_page()
         self.page.set_default_timeout(8000)
         self.errors = []
