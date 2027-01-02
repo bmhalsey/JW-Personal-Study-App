@@ -4022,15 +4022,16 @@ const VS={open:false,swap:false,week:''};
 /* Words being typed are kept on this device, each under its own verse, until the Treasury has them.
    They have a place of their own, read again before each change, so two open tabs never drop them. */
 const DRAFT_KEY='dsl.verseDrafts.v1';
-let draftMem={};
+/* set only while the device's storage is full: then this copy is the newest */
+let draftMem=null;
 function verseDrafts(){
-  try{const m=JSON.parse(localStorage.getItem(DRAFT_KEY)||'{}');return m&&typeof m==='object'?m:{};}catch(e){return draftMem;}
+  if(draftMem) return draftMem;
+  try{const m=JSON.parse(localStorage.getItem(DRAFT_KEY)||'{}');return m&&typeof m==='object'?m:{};}catch(e){return {};}
 }
 function draftWords(label,week,text){
   const m=Object.assign({},verseDrafts());
   if(nz(text)) m[label]={w:week,t:text};else delete m[label];
-  draftMem=m;
-  try{localStorage.setItem(DRAFT_KEY,JSON.stringify(m));}catch(e){}
+  try{localStorage.setItem(DRAFT_KEY,JSON.stringify(m));draftMem=null;}catch(e){draftMem=m;}
 }
 /* a draft is let go only when the same words are in the Treasury and written, not just on the way */
 function settleDrafts(){

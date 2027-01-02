@@ -410,6 +410,14 @@ class Today(unittest.TestCase):
         self.load()
         card.get_by_role('button', name='Check').click()
         expect(card.locator('#verseText')).to_have_value('Half a verse')
+        # with the storage completely full they still stay in the box
+        self.page.evaluate("()=>{window.keep=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError');};}")
+        card.locator('#verseText').fill('Half a verse, longer')
+        card.get_by_role('button', name='Hide').click()
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('Half a verse, longer')
+        self.page.evaluate('()=>{Storage.prototype.setItem=keep;}')
+        card.locator('#verseText').fill('Half a verse')
         # next week has its own suggestion, and the typed words are still among the choices
         self.page.clock.set_system_time(plan.datetime.datetime.fromisoformat(d(8) + 'T10:00:00'))
         self.load()
