@@ -10,7 +10,8 @@ from playwright.sync_api import sync_playwright, expect
 URL = os.environ.get('STUDY_TEST_URL', 'http://127.0.0.1:8000')
 
 # A stand-in for the sync service with the parts Groups uses. FAKE.mode decides what happens to a
-# save: ok, refused, hang (no answer yet; FAKE.answer() lets it through) or unreachable.
+# save: ok, refused, hang (no answer yet; FAKE.answer() lets it through), unreachable, or lost:
+# the save arrives, its answer does not, and the second try is refused because it is done already.
 # Like the real one, a single save shows on the device at once and is taken back if refused;
 # a transaction waits for the server. FAKE.oldRules refuses everything outside your own notes.
 FAKE = """(()=>{
@@ -34,7 +35,8 @@ FAKE = """(()=>{
    if(m==='unreachable') return rej(err('unavailable'));
    if(m==='refused'||ws.some(w=>blocked(w.p))) return rej(err('permission-denied'));
    if(ws.some(w=>w.k==='update'&&!F.docs[w.p])) return rej(err('not-found'));
-   ws.forEach(w=>{put(F.docs,copy(w));F.log.push(w.k+' '+w.p);});res();};
+   ws.forEach(w=>{put(F.docs,copy(w));F.log.push(w.k+' '+w.p);});
+   if(m.startsWith('lost')){F.mode='ok';fire();return setTimeout(()=>rej(err(m==='lost'?'permission-denied':'unavailable')),F.lostFor||0);}res();};
   setTimeout(()=>go(F.mode),20);});
  F.answer=m=>{F.mode=m||'ok';F.waiting.splice(0).forEach(f=>f());};
  const own=p=>p.startsWith('users/');
@@ -46,13 +48,14 @@ FAKE = """(()=>{
  const snap=(id,v)=>({id,exists:v!==undefined,data:()=>copy(v),metadata:{fromCache:false,hasPendingWrites:false}});
  const unsent=p=>pend.some(l=>l.some(w=>w.p===p));
  const read=async p=>{const m=F.mode;if(m==='hang') await new Promise(r=>F.waiting.push(r));
-  if(F.mode==='unreachable') throw err('unavailable');if(F.mode==='refused'||blocked(p)) throw err('permission-denied');return snap(p.split('/').pop(),F.docs[p]);};
+  if(F.mode==='unreachable') throw err('unavailable');if(F.mode==='refused'||blocked(p)) throw err('permission-denied');
+  if(/^groups\\/[^/]+$/.test(p)&&!((F.docs[p]||{}).members||[]).includes('u1')) throw err('permission-denied');return snap(p.split('/').pop(),F.docs[p]);};
  const listen=(p,run,bad)=>{const one=()=>{if(!F.subs.has(one)) return;if(blocked(p)){F.subs.delete(one);if(bad) bad(err('permission-denied'));}else run();};F.subs.add(one);setTimeout(one,0);return()=>F.subs.delete(one);};
  const args=a=>typeof a[0]==='function'?a:a.slice(1);
  const query=(path,test)=>({orderBy:()=>query(path,test),limit:()=>query(path,test),
   where:(f,op,v)=>query(path,d=>test(d)&&(op==='array-contains'?(d[f]||[]).includes(v):op==='>='?d[f]>=v:d[f]===v)),
   list(){const v=view();return Object.keys(v).filter(k=>k.startsWith(path+'/')&&!k.slice(path.length+1).includes('/')&&test(v[k])).map(k=>snap(k.slice(path.length+1),v[k]));},
-  async get(){await read(path+'/x');const docs=this.list();return {docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:false}};},
+  async get(){await read(path+'/x/y');const docs=this.list();return {docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:false}};},
   onSnapshot(...a){const [next,bad]=args(a);return listen(path,()=>{const docs=this.list();next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:false},docChanges:()=>[]});},bad);}});
  const id=()=>'id'+Math.random().toString(36).slice(2,10);
  const coll=path=>({...query(path,()=>true),doc:i=>doc(path+'/'+(i||id())),add:async data=>{const d=doc(path+'/'+id());await d.set(data);return d;}});
@@ -66,7 +69,7 @@ FAKE = """(()=>{
  const firestore=()=>fs;
  firestore.FieldValue={serverTimestamp:()=>0,delete:()=>({__op:'gone'}),arrayUnion:(...v)=>({__op:'union',v}),arrayRemove:(...v)=>({__op:'remove',v}),increment:()=>0};
  const user={uid:'u1',email:'sample@example.com',getIdToken:async()=>'x'};
- window.firebase={apps:[1],initializeApp(){},auth:()=>({currentUser:user,onAuthStateChanged:f=>{setTimeout(()=>f(user),0);return()=>{};},signOut:async()=>{}}),firestore,messaging:null};
+ window.firebase={apps:[1],initializeApp(){},auth:()=>({currentUser:F.out?null:user,onAuthStateChanged:f=>{setTimeout(()=>f(user),0);return()=>{};},signOut:async()=>{}}),firestore,messaging:null};
 })();"""
 
 CODE = 'K7MQ4RXA'
@@ -311,6 +314,127 @@ class Groups(unittest.TestCase):
         self.button('Try again').click()
         expect(self.page.locator('.gcard.invite')).to_contain_text('Sample family')
 
+    # ---- the save arrives but its answer does not
+    def test_joined_although_the_answer_was_lost(self):
+        for lost in ('lost', 'lost-net'):
+            with self.subTest(lost):
+                self.sign_in(self.others())
+                self.fill_join()
+                self.mode(lost)
+                self.button('Join').click()
+                expect(self.page.locator('.ghead')).to_contain_text('Sample family')
+                expect(self.page.locator('.gnow')).to_have_count(0)
+
+    def test_left_although_the_answer_was_lost(self):
+        mine, old = f'groups/g1/posts/{self.today}_u1', 'groups/g1/posts/2020-01-01_u1'
+        for lost in ('lost', 'lost-net'):
+            with self.subTest(lost):
+                docs = family(self.today, 'u2')
+                docs[mine] = {'uid': 'u1', 'name': 'Ann', 'date': self.today, 'kind': 'dt', 'text': 'Mine', 'updatedAt': 2}
+                docs[old] = {**docs[mine], 'date': '2020-01-01'}
+                self.manage(docs)
+                self.mode(lost)
+                self.button('Leave this group').click()
+                self.msg('You have left Sample family.')
+                self.assertIsNone(self.doc(mine))
+                self.assertIsNone(self.doc(old))
+                self.assertEqual(self.doc('groups/g1')['members'], ['u2'])
+
+    def test_started_although_the_answer_was_lost(self):
+        self.sign_in()
+        self.fill_start()
+        self.mode('lost')
+        self.button('Start the group').click()
+        expect(self.page.locator('.gcode')).to_be_visible()
+
+    # ---- doing something else while a save is running
+    def test_other_buttons_say_a_save_is_still_running(self):
+        self.manage()
+        self.mode('hang')
+        self.page.locator('#g-rename').fill('A new name')
+        self.button('Save name').click()
+        self.msg('Saving the name...')
+        self.button('Leave this group').click(force=True)
+        self.msg('Saving the name... Please wait for that to finish, then try again.')
+        # moving around does not hide that it is still running, and the outcome names the group
+        self.page.locator('#view-groups .bar .link').click()
+        self.msg('Saving the name...')
+        self.answer('refused')
+        self.msg('The name of Sample family was not changed.')
+
+    def test_cancel_waits_for_a_running_save(self):
+        self.sign_in()
+        self.fill_start()
+        self.mode('hang')
+        self.button('Start the group').click()
+        self.msg('Starting the group...')
+        self.button('Cancel').click(force=True)
+        self.kept_start()
+        self.answer('refused')
+        self.msg('The group was not started.')
+        self.kept_start()
+        self.button('Cancel').click()
+        expect(self.page.locator('#g-new-name')).to_have_count(0)
+
+    def test_late_answer_does_not_pull_you_away(self):
+        self.sign_in(family(self.today))
+        self.button('Create a group').click()
+        self.page.locator('#g-new-name').fill('Second group')
+        self.mode('silent')
+        self.button('Start the group').click()
+        self.msg("hasn't answered yet")
+        self.page.locator('.grp-card').click()
+        self.button('Reply · 1').click()
+        box = self.page.locator('.replyin textarea')
+        box.fill('Half a rep')
+        self.answer()
+        expect(self.page.locator('.gnow')).to_contain_text('Second group is ready.')      # no scrolling away
+        expect(box).to_have_value('Half a rep')
+        expect(box).to_be_focused()
+
+    def test_half_typed_name_stays_with_its_own_group(self):
+        self.manage()
+        self.page.locator('#g-rename').fill('Half typed')
+        self.page.locator('#view-groups .bar .link').click()
+        self.page.locator('#view-groups .bar .link').click()
+        self.button('Create a group').click()
+        self.page.locator('#g-new-name').fill('Brand new')
+        self.button('Start the group').click()
+        expect(self.page.locator('#g-rename')).to_have_value('Brand new')
+
+    # ---- what is shared, and when
+    def test_progress_stays_private_until_your_choices_are_known(self):
+        docs = self.others()
+        docs['people/u1'] = {'name': 'Ann', 'share': {'progress': False}}
+        self.sign_in(docs)
+        self.page.evaluate('()=>{SLG._G.meLoaded=false;}')
+        self.fill_join_again()
+        expect(self.page.locator('.ghead')).to_contain_text('Sample family')
+        self.page.wait_for_function("FAKE.docs['groups/g1/members/u1']")
+        self.assertEqual(self.doc('groups/g1/members/u1')['shares'], False)
+
+    def test_todays_comment_is_shared_after_joining(self):
+        docs = self.others()
+        docs['people/u1'] = {'name': 'Ann'}
+        self.sign_in(docs, tab=False)
+        self.page.evaluate("()=>SLAPP.openDay(SLAPP.todayKey(),'text')")
+        box = self.page.locator('#view-today textarea:visible').first
+        box.fill('Written before joining')
+        box.blur()
+        self.page.wait_for_function("SLAPP.day(SLAPP.todayKey()).text.note")
+        self.page.locator('.tabs [data-tab="groups"]').click()
+        self.fill_join_again()
+        expect(self.page.locator('.post').filter(has_text='Written before joining')).to_have_count(1)
+
+    def test_signed_out_elsewhere_is_not_called_a_setup_step(self):
+        self.sign_in()
+        self.fill_start()
+        self.page.evaluate('()=>{FAKE.out=true;FAKE.oldRules=true;FAKE.fire();}')
+        self.button('Start the group').click()
+        self.msg('You need to sign in again, under Settings.')
+        expect(self.page.locator('.gsetup')).to_have_count(0)
+        self.kept_start()
+
     # ---- rules not published yet
     def test_older_rules_are_explained_and_cleared(self):
         self.sign_in(old=True)
@@ -343,9 +467,9 @@ class Groups(unittest.TestCase):
     # ---- inside a group
     def test_manage_buttons(self):
         cases = [
-            ('Save name', 'The name was not changed.'),
-            ('Make a new code', 'The code was not changed.'),
-            ('Remove', 'Bob was not removed.'),
+            ('Save name', 'The name of Sample family was not changed.'),
+            ('Make a new code', 'The code for Sample family was not changed.'),
+            ('Remove', 'Bob was not removed from Sample family.'),
             ('Leave this group', 'You have not left Sample family.'),
         ]
         self.manage()
@@ -381,10 +505,10 @@ class Groups(unittest.TestCase):
         self.msg('Saved.')
         self.assertEqual(self.doc('groups/g1')['name'], 'A new name')
         self.button('Make a new code').click()
-        self.msg('The group has a new code.')
+        self.msg('A new name has a new code.')
         self.assertIsNone(self.doc('codes/' + CODE))
         self.button('Remove').click()
-        self.msg('Bob was removed.')
+        self.msg('Bob was removed from A new name.')
         self.button('Leave this group').click()
         self.msg('You have left A new name.')
         self.assertIsNone(self.doc('groups/g1'))
