@@ -398,7 +398,17 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .ghead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .ghead .sect{margin:0}
 .gintro{margin:-4px 0 0}
-.gmsg{margin:0;padding:10px 12px;border-radius:10px;background:var(--sunken);font-size:15px}
+.gmsg{margin:0;padding:10px 12px;border-radius:10px;background:var(--sunken);font-size:15px;overflow-wrap:anywhere;scroll-margin:80px 0 120px}
+.gmsg.err{border-left:4px solid var(--danger)}
+.gnote:empty{display:none}
+.gnote{scroll-margin:80px 0 120px}
+.gnote.err{color:var(--fg);padding:10px 12px;border-radius:10px;border-left:4px solid var(--danger);background:var(--sunken)}
+.btn[aria-disabled="true"],.rm[aria-disabled="true"]{opacity:.5;cursor:default}
+.gsetup{border-color:var(--gold)}
+.gsetup details{padding-bottom:12px}
+.gsetup details .gbtns{margin-bottom:10px}
+.gsetup ol{margin:8px 0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+.gsetup a.btn{display:grid;place-items:center;text-decoration:none}
 .gcard{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .gcard h3,.gcard p{margin:0}
 .gcard.invite{border-color:var(--gold)}
@@ -1165,13 +1175,13 @@ body[data-view="today"] #habitTabs{display:grid;grid-template-columns:repeat(3,m
 
 
 <!-- the number matches CACHE in sw.js, so a page never runs with the scripts of another version -->
-<script src="adapters.js?v=17"></script>
-<script src="intros.js?v=17"></script>
-<script src="scenes.js?v=17"></script>
-<script src="verses.js?v=17"></script>
-<script src="recaps.js?v=17"></script>
-<script src="app.js?v=17"></script>
-<script src="together.js?v=17"></script>
+<script src="adapters.js?v=18"></script>
+<script src="intros.js?v=18"></script>
+<script src="scenes.js?v=18"></script>
+<script src="verses.js?v=18"></script>
+<script src="recaps.js?v=18"></script>
+<script src="app.js?v=18"></script>
+<script src="together.js?v=18"></script>
 <script>
 /* an update that only half arrived: say so plainly instead of loading for ever */
 if(!window.SLAPP){

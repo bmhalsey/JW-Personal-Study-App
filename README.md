@@ -65,8 +65,17 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - **Last time** (Week and Today) shows what was read last, with your gem from that day and a box for another thought (`thought` in the day's Bible reading). `recaps.js` holds the chapter recaps (Genesis so far), written for this app in plain original words and checked against the chapter and the jw.org pages it lists: no quotations, nothing speculative. Chapters without one show your own notes.
 - **Reading paths** (Week, Bible reading, My reading plan, or Settings): the whole Bible from any starting point, the Meeting Workbook's weekly reading, or **By topic**: eight topics like those on jw.org's Bible Teachings pages, five short readings each, with JW Library links. The Memorial Bible reading from the daily text book is added on top in the days before the Memorial (it can be turned off).
 - **Groups** (`together.js`, needs sign-in): start a group, invite people with a link or an 8-character code, and see each other's daily text comments, hearts, replies and progress rings. Daily text comments are shared by default; progress is shared unless turned off; Bible reading notes only if turned on. Anyone can leave; whoever starts a group can rename it, make a new code, remove people and hide comments. One person's Meeting Workbook reading fills in for everyone in the group.
+- **When a Groups save does not go through**, the app says so next to the button, in plain words, and keeps what was typed. In `together.js`, `attempt()` is for changes to who is in a group (start, join, leave, rename, new code, remove): it waits for the server, says "still trying" after 6 seconds and stops waiting after 30, and never leaves a half-done change waiting on the device. `queued()` is for hearts, replies, hiding, switches and your name in Settings: they show at once, go out by themselves when there is a connection, and are put back if refused. New buttons should use one of the two. If the database still has rules from before Groups, the Groups page shows a **Groups need one setup step** card with the steps and a **Check again** button.
 - **Notifications**: reminders for the daily text and Bible reading at chosen times (skipped when already done), Saturday planning, a monthly backup reminder, and instant notices for hearts and replies. They are sent by the Cloud Functions in `functions/` through Firebase Cloud Messaging. On iPhone they need the app on the Home Screen (iOS 16.4 or later).
 - `firestore.rules` decides who can read and write what: your own notes stay yours, and a group's posts are visible only to its members. `tests/firebase/rules.test.mjs` checks those rules on the Firebase emulator.
+
+### Publishing the Firestore rules (needed for Groups)
+
+Merging to `main` updates the app but not the database rules; those are published by hand, once, and again whenever `firestore.rules` changes. This needs no upgrade and costs nothing:
+
+1. Open the [Rules page](https://console.firebase.google.com/project/jw-personal-study-app/firestore/databases/-default-/rules) in the Firebase console, signed in with the account that owns the project. (By hand: project `jw-personal-study-app`, Firestore Database, Rules.)
+2. Select everything in the box, delete it, and paste all of [`firestore.rules`](firestore.rules).
+3. Tap **Publish**, wait a minute or two, then open Groups in the app. The setup card is gone once the rules are live.
 
 ### One-time setup for groups and notifications
 

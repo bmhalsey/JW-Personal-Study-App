@@ -1,7 +1,7 @@
 /* Keeps the app available offline. Always asks the server for the newest app files first,
    so updates show up the next time the app opens; the saved copy is only used offline. */
 /* V is also in index.html (app.js?v=…), so a page only ever runs with its own scripts. */
-const V='17',CACHE='study-log-v'+V;
+const V='18',CACHE='study-log-v'+V;
 const SHELL=['./','index.html',...['app','adapters','intros','scenes','recaps','verses','together'].map(f=>f+'.js?v='+V),'fonts/figtree.woff2','fonts/figtree-ext.woff2','fonts/source-serif-4.woff2','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','apple-touch-icon.png'];
 
 self.addEventListener('install',e=>{
