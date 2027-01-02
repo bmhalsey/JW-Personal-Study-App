@@ -83,6 +83,10 @@ class ProgressAndBooks(unittest.TestCase):
     def day(self, back):
         return self.page.evaluate('''n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}''', back)
 
+    def step(self, key):
+        """picks one of Today's three: text, bible or study"""
+        self.page.locator(f'#habitTabs [data-k="{key}"]').click()
+
     def add_by_hand(self, title='Sample Book', count='3'):
         self.button('Library').click()
         self.button('Add book').click()
@@ -98,13 +102,22 @@ class ProgressAndBooks(unittest.TestCase):
     def test_week_strip_moves_between_days(self):
         days = self.page.locator('#stripDays button')
         expect(days).to_have_count(7)
+        # the days are one tap under the date
+        expect(days.first).to_be_hidden()
+        self.page.locator('#dateBtn').click()
         self.button('Earlier days').click()
-        expect(self.page.locator('#progressText')).to_contain_text('7 days ago')
+        expect(self.page.locator('#pageTitle')).to_have_text('7 days ago')
         days.nth(0).click()
         expect(days.nth(0)).to_have_attribute('aria-pressed', 'true')
         self.button('Back to today').click()
         expect(self.page.locator('#jumpWrap')).to_be_hidden()
         expect(self.button('Later days')).to_be_disabled()
+        expect(self.button('Next day')).to_be_disabled()
+        self.button('Previous day').click()
+        expect(self.page.locator('#pageTitle')).to_have_text('Yesterday')
+        self.page.locator('#pickDate').fill('2024-02-29')
+        expect(self.page.locator('#dateBtn')).to_contain_text('Feb 29')
+        expect(self.page.locator('#jumpWrap')).to_be_visible()
 
     def test_epub3_gives_title_chapters_and_sections_only(self):
         self.add_file(EPUB3)
@@ -142,10 +155,12 @@ class ProgressAndBooks(unittest.TestCase):
         expect(self.page.locator('.hero')).to_contain_text('2 of 3 chapters')
         self.button('Today').click()
         expect(self.page.locator('#progressText')).to_contain_text('1 of 3 done')
-        expect(self.page.locator('#nextBook')).to_contain_text('Chapter 3')
+        self.step('study')
+        expect(self.page.locator('#habit-study')).to_contain_text('Next time: Chapter 3')
         self.saved()
         self.open()
-        self.button('Continue Sample Book').click()
+        self.step('study')
+        self.page.get_by_role('button', name='continue Sample Book').click()
         self.button('Chapter 2 Notes').click()
         expect(self.page.get_by_label('What I learned', exact=True)).to_have_value('Kindness opens hearts.')
         self.button('Search everything').click()
@@ -247,7 +262,8 @@ class ProgressAndBooks(unittest.TestCase):
         self.seed('lessons', 'b-i1', {'book': 'b', 'item': 'i1', 'title': 'Chapter 1', 'learned': 'Precious notes', 'createdAt': 1, 'updatedAt': 1})
         self.slow('lessons')
         self.page.goto(URL)
-        self.button('Continue Sample Book').click()
+        self.step('study')
+        self.page.get_by_role('button', name='continue Sample Book').click()
         expect(self.page.get_by_label('What I learned', exact=True)).to_have_value('')
         self.page.locator('#ls-apply').fill('Something new')
         self.page.wait_for_timeout(3200)
@@ -308,6 +324,7 @@ class ProgressAndBooks(unittest.TestCase):
         expect(box).to_be_focused()
         self.page.set_viewport_size({'width': 320, 'height': 700})
         self.button('Today').click()
+        self.page.locator('#dateBtn').click()
         for day in range(7):
             b = self.page.locator('#stripDays button').nth(day)
             if b.is_enabled():

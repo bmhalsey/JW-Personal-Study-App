@@ -1,0 +1,292 @@
+"""Browser checks for the Today page: its three steps, this week's scripture, the meeting card,
+earlier days, and that nothing already written is lost. All notes here are made up.
+Start python3 -m http.server 8000 first. The clock is set to a Wednesday.
+"""
+import os
+import re
+import sys
+import unittest
+from playwright.sync_api import expect
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_week_and_garden as base
+import test_reading_plan as plan
+
+d, at, DAY = plan.d, plan.at, plan.DAY.isoformat()
+TUE, WED, THU, SUN = 1, 2, 3, 6
+
+
+class Today(unittest.TestCase):
+    setUpClass, tearDownClass = base.WeekAndGarden.__dict__['setUpClass'], base.WeekAndGarden.__dict__['tearDownClass']
+    for name in ('tearDown', 'open', 'week', 'step', 'stop', 'button', 'saved', 'seed', 'doc', 'server', 'backup_text'):
+        locals()[name] = base.WeekAndGarden.__dict__[name]
+    for name in ('setUp', 'bible'):
+        locals()[name] = plan.ReadingPlan.__dict__[name]
+
+    def load(self):
+        self.page.reload(wait_until='networkidle')
+
+    def shown(self, key):
+        """only this one of the three cards is on screen"""
+        for k in ('text', 'bible', 'study'):
+            card = self.page.locator(f'#habit-{k}')
+            expect(card).to_be_visible() if k == key else expect(card).to_be_hidden()
+
+    def done(self, key):
+        self.page.wait_for_timeout(700)
+        self.page.locator(f'#check-{key}').click()
+
+    def light(self):
+        return float(self.page.locator('#dawn').evaluate("e=>e.style.getPropertyValue('--light')||0"))
+
+    def test_one_step_at_a_time_and_any_step_can_be_undone(self):
+        self.shown('text')
+        expect(self.page.locator('#progressText')).to_contain_text('0 of 3')
+        low = self.light()
+        # a quick second tap does not mark the next one too
+        self.page.evaluate("document.querySelector('#check-text').click();document.querySelector('#check-bible').click()")
+        self.shown('bible')
+        expect(self.page.locator('#title-bible')).to_be_focused()
+        self.assertGreater(self.light(), low)
+        expect(self.page.locator('#progressText')).to_contain_text('1 of 3')
+        self.done('bible')
+        self.shown('study')
+        self.done('study')
+        expect(self.page.locator('#finish')).to_contain_text("You're finished for today")
+        expect(self.page.locator('#progressText')).to_contain_text('All three done')
+        self.saved()
+        day = self.doc('days', DAY)
+        self.assertEqual([day[k]['done'] for k in ('text', 'bible', 'study')], [True] * 3)
+        # back to one of them, and undo it
+        self.step('text')
+        self.shown('text')
+        expect(self.page.locator('#check-text')).to_contain_text('Undo')
+        self.done('text')
+        self.shown('text')
+        expect(self.page.locator('#progressText')).to_contain_text('2 of 3')
+        self.saved()
+        self.assertFalse(self.doc('days', DAY)['text']['done'])
+        self.load()
+        self.shown('text')
+
+    def test_marks_match_the_week_page_both_ways(self):
+        self.page.locator('#check-text').click()
+        self.week()
+        self.stop('text')
+        expect(self.button('Read today')).to_have_attribute('aria-pressed', 'true')
+        self.button('Read today').click()
+        self.button('Today').click()
+        expect(self.page.locator('#progressText')).to_contain_text('0 of 3')
+        self.shown('text')
+        # a chapter ticked on either page shows on the other
+        self.bible({0: [1]}, log={'0': at(d(TUE))})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-7', 'updatedAt': 5})
+        self.load()
+        self.step('bible')
+        self.page.locator('#todayCh').get_by_label('Genesis 2', exact=True).check()
+        self.shown('bible')
+        self.week()
+        self.stop('read')
+        expect(self.button('Genesis 2')).to_have_attribute('aria-pressed', 'true')
+        self.button('Genesis 2').click()
+        self.button('Today').click()
+        self.step('bible')
+        expect(self.page.locator('#todayCh').get_by_label('Genesis 2', exact=True)).not_to_be_checked()
+
+    def test_the_card_stays_while_a_note_is_being_written(self):
+        self.button('Add a note').click()
+        box = self.page.locator('#d-text-note')
+        expect(box).to_be_focused()
+        box.press_sequentially('A made-up thought')
+        # the same item is ticked on another screen or device while typing
+        self.page.evaluate("document.querySelector('#check-text').click()")
+        self.saved()
+        day = self.doc('days', DAY)['text']
+        self.assertEqual((day['done'], day['note']), (True, 'A made-up thought'))
+        self.step('text')
+        expect(box).to_have_value('A made-up thought')
+        expect(box).to_be_visible()
+
+    def test_everything_written_before_is_still_reached_and_kept(self):
+        old = {'text': {'done': True, 'ref': 'Ps. 15:4', 'vtext': 'typed words', 'note': 'text note', 'apply': 'text apply'},
+               'bible': {'done': True, 'ref': 'Genesis 1-2', 'line': 'bible line', 'note': 'bible note', 'gems': 'bible gem', 'verse': 'Genesis 1:1', 'question': 'bible question', 'apply': 'bible apply'},
+               'study': {'done': True, 'title': 'study title', 'ref': 'study ref', 'note': 'study note', 'question': 'study question'}}
+        self.seed('days', d(TUE), {'date': d(TUE), 'updatedAt': 5, **old})
+        self.load()
+        self.button('Previous day').click()
+        expect(self.page.locator('#pageTitle')).to_have_text('Yesterday')
+        expect(self.page.locator('#finish')).to_contain_text('This day is complete')
+        for words in ('text note', 'bible', 'study'):
+            expect(self.page.locator('#finish')).to_contain_text(words)
+        unseen = []
+        for k, fields in old.items():
+            self.step(k)
+            for opener in (f'#add-{k}', f'#toggle-{k}', f'#more-{k}'):
+                x = self.page.locator(opener)
+                if x.count() and x.is_visible() and x.get_attribute('aria-expanded') != 'true':
+                    x.click()
+            card = self.page.locator(f'#habit-{k}')
+            seen = card.inner_text() + '\n'.join(card.locator('input:visible,textarea:visible').evaluate_all('x=>x.map(e=>e.value)'))
+            if k == 'study':
+                # the topic and the notes open in the writer
+                self.page.locator('#write-study').click()
+                dialog = self.page.locator('.writing-dialog')
+                seen += dialog.inner_text() + '\n'.join(dialog.locator('input,textarea').evaluate_all('x=>x.map(e=>e.value)'))
+                self.page.keyboard.press('Escape')
+                expect(dialog).to_be_hidden()
+            unseen += [f'{k}.{f}: {v}' for f, v in fields.items() if f != 'done' and v not in seen]
+        self.assertEqual(unseen, [])
+        # looking changes nothing; writing changes one thing
+        self.saved()
+        now = self.doc('days', d(TUE))
+        self.assertEqual({k: {f: now[k].get(f) for f in v} for k, v in old.items()}, old)
+        self.step('bible')
+        self.page.locator('#d-bible-line').fill('a new line')
+        self.saved()
+        now = self.doc('days', d(TUE))
+        old['bible']['line'] = 'a new line'
+        self.assertEqual({k: {f: now[k].get(f) for f in v} for k, v in old.items()}, old)
+        self.button('Back to today').click()
+        self.shown('text')
+
+    def test_this_weeks_scripture_is_suggested_swapped_and_checked(self):
+        self.bible({0: list(range(1, 15))}, log={'13': at(d(TUE))})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 12-17', 'updatedAt': 5})
+        self.seed('verses', 'v1', {'ref': 'Genesis 15:6', 'text': 'Made-up saved words', 'why': 'A made-up reason', 'createdAt': 1, 'updatedAt': 1})
+        self.load()
+        card = self.page.locator('#verseCard')
+        expect(card.locator('.vref')).to_have_text('Genesis 15:6')
+        expect(card).not_to_contain_text('Made-up saved words')
+        self.assertIn('15', card.get_by_role('link', name='Open in JW Library').get_attribute('href'))
+        card.get_by_role('button', name='Check').click()
+        expect(card).to_contain_text('Made-up saved words')
+        expect(card).to_contain_text('A made-up reason')
+        card.get_by_role('button', name='Hide').click()
+        expect(card).not_to_contain_text('Made-up saved words')
+        # swap for one from the reading, then for my own
+        card.get_by_role('button', name='Swap').click()
+        pick = card.locator('.vpicks button').first
+        label = pick.inner_text()
+        pick.click()
+        expect(card.locator('.vref')).to_have_text(label)
+        self.load()
+        expect(card.locator('.vref')).to_have_text(label)
+        card.get_by_role('button', name='Swap').click()
+        card.get_by_label('Or choose my own').fill('not a verse')
+        card.get_by_role('button', name='Use').click()
+        expect(card).to_contain_text('Write it like')
+        card.get_by_label('Or choose my own').fill('Psalm 97:10')
+        card.get_by_role('button', name='Use').click()
+        expect(card.locator('.vref')).to_have_text('Psalm 97:10')
+        # words typed here are kept in the Treasury, beside the ones already there
+        card.get_by_role('button', name='Check').click()
+        card.get_by_label('The words of Psalm 97:10').fill('Words I typed')
+        card.get_by_role('button', name='Save the words').click()
+        expect(card).to_contain_text('Words I typed')
+        self.saved()
+        self.load()
+        card.get_by_role('button', name='Check').click()
+        expect(card).to_contain_text('Words I typed')
+        self.assertEqual(self.doc('verses', 'v1')['text'], 'Made-up saved words')
+        # a new week brings a new suggestion, and the choice stays with its own week
+        self.assertIn('Psalm 97:10', self.backup_text())
+
+    def test_saving_words_fills_an_empty_entry_and_keeps_its_notes(self):
+        self.seed('verses', 'v1', {'ref': 'Psalm 97:10', 'text': '', 'why': 'My reason', 'context': 'My context', 'createdAt': 1, 'updatedAt': 1})
+        self.seed('progress', 'garden', {'v_' + d(): 'Psalm 97:10', 'start': d(0, -3), 'updatedAt': 1})
+        self.load()
+        card = self.page.locator('#verseCard')
+        card.get_by_role('button', name='Check').click()
+        card.locator('#verseText').fill('Words I typed')
+        card.get_by_role('button', name='Save the words').click()
+        self.saved()
+        v = self.doc('verses', 'v1')
+        self.assertEqual((v['text'], v['why'], v['context']), ('Words I typed', 'My reason', 'My context'))
+        count = self.page.evaluate("Object.keys(localStorage).filter(k=>k.includes('/verses/')).length")
+        self.assertEqual(count, 1)
+
+    def test_tomorrows_meeting_matches_week(self):
+        self.seed('progress', 'garden', {'day_mw': THU, 'day_we': SUN, 'start': d(0, -3), 'updatedAt': 1})
+        self.load()
+        card = self.page.locator('#meetCard')
+        expect(card).to_contain_text('Tomorrow')
+        expect(card).to_contain_text('Midweek meeting')
+        ready = card.get_by_role('button', name='Comment ready')
+        ready.click()
+        expect(ready).to_have_attribute('aria-pressed', 'true')
+        self.saved()
+        self.assertTrue(self.doc('weeks', d())['mwReady'])
+        card.get_by_role('button', name='Open on Week').click()
+        tick = self.page.locator('#wkPanel').get_by_role('button', name='Comment ready')
+        expect(tick).to_have_attribute('aria-pressed', 'true')
+        tick.click()
+        self.button('Today').click()
+        expect(ready).to_have_attribute('aria-pressed', 'false')
+        # on the day itself I can say I was there; other days say nothing
+        self.page.clock.set_system_time(plan.datetime.datetime.fromisoformat(d(THU) + 'T10:00:00'))
+        self.load()
+        card.get_by_role('button', name='I was there').click()
+        self.saved()
+        self.assertTrue(self.doc('weeks', d())['mwAttend'])
+        self.page.clock.set_system_time(plan.datetime.datetime.fromisoformat(d(4) + 'T10:00:00'))
+        self.load()
+        expect(card).to_be_hidden()
+
+    def test_a_monday_meeting_is_ticked_in_its_own_week(self):
+        self.seed('progress', 'garden', {'day_mw': 0, 'start': d(0, -3), 'updatedAt': 1})
+        self.page.clock.set_system_time(plan.datetime.datetime.fromisoformat(d(SUN) + 'T10:00:00'))
+        self.load()
+        self.page.locator('#meetCard').get_by_role('button', name='Comment ready').click()
+        self.saved()
+        self.assertTrue(self.doc('weeks', d(7))['mwReady'])
+        self.assertFalse((self.doc('weeks', d()) or {}).get('mwReady'))
+
+    def test_without_meeting_days_it_invites_me_to_set_them(self):
+        card = self.page.locator('#meetCard')
+        expect(card).to_contain_text('When are your meetings?')
+        card.get_by_role('button', name='Set my meeting days').click()
+        expect(self.page.get_by_role('dialog')).to_be_visible()
+
+    def test_search_opens_the_right_step_of_an_earlier_day(self):
+        self.seed('days', d(0), {'date': d(0), 'updatedAt': 5, 'study': {'done': True, 'title': 'Sample', 'note': 'zebra note'}})
+        self.load()
+        self.button('Search everything').click()
+        self.page.locator('.search-dialog input').fill('zebra')
+        self.page.locator('.search-dialog .row').first.click()
+        self.shown('study')
+        expect(self.page.locator('#habit-study')).to_contain_text('zebra note')
+
+    def test_fonts_come_from_the_app_and_work_offline(self):
+        hosts = []
+        self.page.on('request', lambda r: hosts.append(r.url) if 'fonts.g' in r.url else None)
+        self.page.evaluate('navigator.serviceWorker.ready.then(()=>1)')
+        self.load()
+        self.context.set_offline(True)
+        self.page.reload()
+        for font in ("600 20px 'Source Serif 4'", '500 16px Figtree'):
+            self.assertGreater(self.page.evaluate('f=>document.fonts.load(f).then(x=>x.length)', font), 0, font)
+        self.shown('text')
+        self.context.set_offline(False)
+        self.assertEqual(hosts, [])
+
+    def test_small_screen_with_large_text_fits(self):
+        self.bible({0: [1]}, log={'0': at(d(TUE))})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-7', 'updatedAt': 5})
+        self.seed('progress', 'garden', {'day_mw': THU, 'start': d(0, -3), 'updatedAt': 1})
+        self.page.set_viewport_size({'width': 320, 'height': 640})
+        self.load()
+        self.page.evaluate("document.documentElement.style.fontSize='150%'")
+        for theme in ('light', 'dark'):
+            self.page.emulate_media(color_scheme=theme)
+            for k in ('text', 'bible', 'study'):
+                self.step(k)
+                self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), 320, (theme, k))
+                small = self.page.locator('header button:visible, #view-today button:visible').evaluate_all(
+                    "x=>x.map(e=>[e.id||e.textContent,e.getBoundingClientRect()]).filter(a=>a[1].height<36||a[1].width<32).map(a=>a[0])")
+                self.assertEqual(small, [], (theme, k))
+        sun = self.page.locator('.dw-sun').evaluate('e=>getComputedStyle(e).transitionDuration')
+        self.assertTrue(re.match(r'^(0s|0\.0|1e-0)', sun), 'the sun should not glide with reduced motion: ' + sun)
+
+
+if __name__ == '__main__':
+    unittest.main()

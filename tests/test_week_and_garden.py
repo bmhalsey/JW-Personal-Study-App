@@ -70,6 +70,10 @@ class WeekAndGarden(unittest.TestCase):
     def week(self):
         self.page.locator('[data-tab="week"]').click()
 
+    def step(self, key):
+        """picks one of Today's three: text, bible or study"""
+        self.page.locator(f'#habitTabs [data-k="{key}"]').click()
+
     def stop(self, key):
         self.page.locator('#wkFam' if key == 'fam' else f'[data-stop="{key}"]').click()
 
@@ -226,6 +230,7 @@ class WeekAndGarden(unittest.TestCase):
         expect(self.page.locator('#wkPanel')).to_contain_text('Loading your reading…')
         expect(self.page.locator('.wkch')).to_have_count(0)
         self.button('Today').click()
+        self.step('bible')
         self.page.locator('#check-bible').click()
         self.week()
         self.page.wait_for_timeout(3000)
@@ -387,7 +392,7 @@ class WeekAndGarden(unittest.TestCase):
             v = self.server(f'days/{d}')
             self.assertEqual((v['text']['done'], v['text']['note'], v['text']['vtext'], v['bible']['note'], v['bible']['ref']), (True, 'Precious', 'My own words', 'Bible note', 'My own title'))
         self.button('Today').click()
-        self.page.locator('#toggle-text').click() if self.page.locator('#d-text-note').is_hidden() else None
+        self.step('text')
         expect(self.page.locator('#d-text-note')).to_have_value('Precious')
 
     def test_a_note_from_another_device_reaches_the_box_being_used(self):
@@ -481,6 +486,9 @@ class WeekAndGarden(unittest.TestCase):
         self.page.evaluate("off=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!off});if(!off) DSL.retrySync();}", off)
 
     def notes(self, habit):
+        self.step(habit)
+        if self.page.locator(f'#add-{habit}').is_visible():
+            self.page.locator(f'#add-{habit}').click()
         if self.page.locator(f'#toggle-{habit}').get_attribute('aria-expanded') == 'false':
             self.page.locator(f'#toggle-{habit}').click()
 
@@ -548,6 +556,7 @@ class WeekAndGarden(unittest.TestCase):
         remote(6, {'text': {'apply': 'From the computer'}})
         expect(self.page.locator('#d-text-apply')).to_have_value('From the computer')
         expect(self.page.locator('#d-text-note')).to_have_value('Written here')
+        self.step('study')
         self.page.locator('#write-study').click()
         remote(9e12, {'study': {'note': 'one and the phone'}})
         body = self.page.locator('#writingBody')
@@ -592,6 +601,7 @@ class WeekAndGarden(unittest.TestCase):
         self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'0': list(range(1, di + 1)), '39': [5]}, 'path': 'whole', 'updatedAt': 5},
                     f'days/{other}': {'date': other, 'updatedAt': 5, 'text': {'note': 'n'}}})
         self.button('Today').click()
+        self.step('bible')
         self.page.locator('#check-bible').click()
         self.page.wait_for_timeout(900)
         # closed and opened again before it ever connected
@@ -607,6 +617,7 @@ class WeekAndGarden(unittest.TestCase):
         self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'39': [5]}, 'path': 'whole', 'updatedAt': 5},
                     f'days/{today}': {'date': today, 'updatedAt': 5, 'bible': {'done': True, 'ref': '', 'note': 'Read something else'}}})
         self.button('Today').click()
+        self.step('text')
         self.page.locator('#check-text').click()
         self.page.wait_for_timeout(900)
         self.page.evaluate('FAKE.arrive()')

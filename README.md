@@ -8,11 +8,14 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 ## Writing and finding notes
 
-- Today shows the daily text card first, then your three study sections. **Daily text** and **Bible reading** each have one set of boxes under **Notes**; sections that already have notes open by themselves.
+- Today has a dawn header (the sun rises as the three are done), three buttons (**Daily text**, **Reading**, **Study**) and one card for the one in hand. **Mark done** moves on to what is left; tapping a button goes back to any of them, and **Undo** takes the tick back. Nothing about the step is stored: it is worked out from the day's own ticks.
+- **Add a note** opens the comment (daily text) or one-sentence box (Bible reading) in the card. The line at the foot of each card opens everything else: application, questions, verse, gem and links. An earlier day that is complete opens as a short look at what was written.
+- **This week's scripture** suggests one verse: first from verses saved for the week's reading, then from `verses.js`, a list of references only. **Swap** chooses another; the choice is `v_<Monday>` in the garden's record. **Check** shows the words saved in the Treasury or typed in a daily text. Words typed there are kept in the Treasury and never replace words already there.
+- The day before a meeting, and on the day, a card shows the same ticks as Week (`mwReady`, `weReady`, `mwAttend`, `weAttend`, in the week the meeting is in). Without meeting days it offers to set them.
 - **Personal study** and **Notebook** entries use the full-screen writer for longer writing. Personal study's application and next question sit under the writer, with **Save to Questions**.
 - One formatting bar works in every text box and the writer: bold, headings, bullets, numbers, checklists, quotes, indent/outdent and web links. Notes stay as portable plain text; **Read note** shows the formatting.
 - **Connected thoughts** links entries and shows incoming links. **Search everything** (or Ctrl/Cmd+K) searches daily studies, library entries, weekly/monthly notes, ministry notes, and quiz results.
-- The week across the top of Today shows each day: gold when all three sections are done, outlined when some are. Tap a day to open it; the arrows move a week at a time.
+- The arrows in the header move a day at a time. Tapping the date opens the week, each day filled when all three are done and outlined when some are, and a box to go to any date.
 - Streaks and daily completion tracking are shown by default; either can be turned off in Settings.
 
 ## Week and the garden
@@ -43,7 +46,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - Bible reading lists today's planned chapters with JW Library links; ticking them all checks off the day.
 - Read-through shows how far you are, an estimated finish date at your pace, and an optional finish-by goal that also sets next week's suggested reading.
 - Settings, Look and feel: Match phone / Light / Dark, text size, and the home screen name and icon.
-- On a computer, Today shows the daily text on the left and one section to write in on the right.
+- On a computer, Today shows the card in hand on the left and the scripture and meeting cards on the right.
+- The fonts (Figtree and Source Serif 4, Open Font License, in `fonts/`) come with the app, so they work offline.
 
 ## Bible reading, scriptures and Library
 
@@ -99,6 +103,7 @@ node --check sw.js
 node --check intros.js
 node --check scenes.js
 node --check recaps.js
+node --check verses.js
 node --check together.js
 node --test tests/storage.test.cjs
 node --test functions/test/logic.test.js
