@@ -195,7 +195,8 @@ async function sendOutbox(){
   cloudBusy=true;
   let later=false;
   try{
-    for(const key of Object.keys(outbox)){
+    /* the reading history goes last: it waits for an answer, and notes should not wait with it */
+    for(const key of Object.keys(outbox).sort((a,b)=>(a==='progress/bible')-(b==='progress/bible'))){
       const item=outbox[key];
       if(!item)continue;
       const ref=cloudRoot.collection(item.coll).doc(item.id);

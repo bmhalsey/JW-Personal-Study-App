@@ -473,6 +473,56 @@ class ReadingPlan(unittest.TestCase):
         self.assertEqual((b['note'], b['gem'], b['done']), ('Account note', 'Phone gem', True))
         self.assertEqual(self.server(f'days/{d(1)}')['bible']['note'], 'Only on the phone')
 
+    def copy_local(self):
+        self.page.evaluate("document.querySelector('#s-copylocal').click()")
+        self.page.wait_for_timeout(2500)
+
+    def test_copying_offline_or_twice_cannot_undo_anything(self):
+        w = d(-7)
+        self.bible({1: [1, 2, 3]})
+        self.seed('weeks', w, {'start': w, 'updatedAt': 9, 'mwOff': True, 'mwNote': 'Phone note', 'weNote': '', 'weAttend': False})
+        self.seed('ministry', d()[:7], {'updatedAt': 9, 'shared': True, 'studies': 2})
+        self.cloud({'progress/bible': {'read': {'1': [1]}, 'log': {'19': 1, '51': -at(d(1))}, 'path': 'whole', 'updatedAt': 5},
+                    f'ministry/{d()[:7]}': {'hours': 5, 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        self.button('Settings').click()
+        self.offline(True)
+        self.copy_local()
+        expect(self.page.locator('#settings-dialog, body').first).to_contain_text('Connect to the internet first')
+        # another device writes the same week in the moment before this one's copy goes out
+        self.offline(False)
+        self.page.evaluate("([p,v])=>{const s=FAKE.srv();s[p]=v;FAKE.put(s);document.querySelector('#s-copylocal').click();}",
+                           [f'{base.CLOUD}weeks/{w}', {'start': w, 'updatedAt': 99, 'weNote': 'Laptop note', 'weAttend': True}])
+        self.page.wait_for_timeout(2500)
+        got = self.server(f'weeks/{w}')
+        self.assertEqual((got['weNote'], got['weAttend'], got['mwNote']), ('Laptop note', True, 'Phone note'))
+        got = self.server(f'ministry/{d()[:7]}')
+        self.assertTrue(got['shared'])
+        # Exodus 2 was unticked in the account later on, so it stays unticked
+        self.assertEqual(self.server('progress/bible')['read'], {'1': [1, 3]})
+        # a second time asks first
+        self.copy_local()
+        expect(self.page.locator('body')).to_contain_text('You already did this on')
+
+    def test_a_meeting_in_the_account_is_not_hidden_by_no_meeting(self):
+        self.seed('weeks', d(), {'start': d(), 'updatedAt': 9, 'mwOff': True})
+        self.cloud({f'weeks/{d()}': {'start': d(), 'updatedAt': 5, 'mwAttend': True, 'mwNote': 'Here'}, 'progress/bible': {'read': {}, 'rounds': 1, 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        self.button('Settings').click()
+        self.copy_local()
+        self.assertFalse(self.server(f'weeks/{d()}').get('mwOff'))
+
+    def test_a_tap_before_sync_counts_the_reading_already_written_for_the_day(self):
+        self.page.evaluate("d=>{localStorage.setItem('dsl.settings.v1',JSON.stringify({signedIn:true}));localStorage.setItem('fake.srv',JSON.stringify(d));}",
+                           {base.CLOUD + 'progress/bible': {'read': {'0': [1]}, 'path': 'whole', 'updatedAt': 5}, f'{base.CLOUD}days/{d(2)}': {'date': d(2), 'bible': {'ref': 'Leviticus 1'}, 'updatedAt': 5}})
+        self.page.add_init_script(base.FAKE_SYNC)
+        self.page.goto(base.URL)
+        self.page.locator('#check-bible').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(4000)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1], '2': [1]})
+
     def test_a_slip_on_today_marks_nothing_read(self):
         self.bible({0: [1]}, log={'0': at(d())})
         self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-5', 'updatedAt': 5})

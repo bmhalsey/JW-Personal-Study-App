@@ -3996,8 +3996,10 @@ function gaps(mine,other,ticks){
   const o={};
   Object.keys(other||{}).forEach(k=>{
     const a=mine[k],b=other[k],map=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-    if(k==='updatedAt'||b==null||b==='') return;
-    if(map(a)&&map(b)){const g=gaps(a,b,ticks);if(Object.keys(g).length) o[k]=g;}
+    if(k==='updatedAt'||b==null||b===''||b===false||(Array.isArray(b)&&!b.length)) return;
+    /* "No meeting" never covers a meeting the account already has something for */
+    if(/^(mw|we)Off$/.test(k)&&Object.keys(mine).some(x=>x.startsWith(k.slice(0,2))&&x!==k&&!!mine[x]&&mine[x].length!==0)) return;
+    if(map(b)&&(a==null||map(a))){const g=gaps(a||{},b,ticks);if(Object.keys(g).length) o[k]=g;}
     else if(a==null||a===''||(Array.isArray(a)&&!a.length&&Array.isArray(b)&&b.length)||(ticks&&a===false&&b===true)) o[k]=b;
   });
   return o;
@@ -4011,17 +4013,22 @@ function importDocs(list,join){
     let part=null;
     const mine=x&&have.get(x.coll+'/'+x.id);
     if(mine&&!(x.coll==='progress'&&x.id==='bible')&&x.data&&typeof x.data==='object'){
-      part=gaps(mine,x.data,x.coll==='days'||x.coll==='weeks');
+      part=gaps(mine,x.data,['days','weeks','months','ministry'].includes(x.coll));
       if(!Object.keys(part).length) return;
       part.updatedAt=Date.now();
       x={coll:x.coll,id:x.id,data:window.DSL.mergeParts(mine,part)};
-    }
+    }else if(join&&x&&x.data&&typeof x.data==='object'&&!(x.coll==='progress'&&x.id==='bible'))
+      /* new to the account as far as this device knows: sent as additions, in case it is not */
+      part=Object.assign(gaps({},x.data,true),{updatedAt:Number(x.data.updatedAt)||Date.now()});
     if(x&&typeof x.coll==='string'&&typeof x.id==='string'&&x.id&&allowed.has(x.coll)&&x.data&&typeof x.data==='object'){
       /* flowers and trees already in the garden stay when an older backup is restored */
       if(join&&x.coll==='progress'&&x.id==='bible'){
         const v=normBible(x.data),patch={read:{},log:{}};
-        Object.keys(v.read).forEach(i=>{v.read[i].forEach(c=>{const g=gIndex(Number(i),c);if(!isRead(g)){patch.log[g]=v.log[g]>0?v.log[g]:2;(patch.read[i]=patch.read[i]||(S.bible.read[i]||[]).slice()).push(c);}});if(patch.read[i]) patch.read[i].sort((a,b)=>a-b);});
-        if(Object.keys(patch.log).length){Object.assign(S.bible.read,clone(patch.read));Object.assign(S.bible.log,patch.log);saveBible(patch);}
+        /* reading from before a new read-through, or unticked since, stays out */
+        if((S.bible.rounds||0)>(v.rounds||0)) return;
+        Object.keys(v.read).forEach(i=>{v.read[i].forEach(c=>{const g=gIndex(Number(i),c);if(!isRead(g)&&!(S.bible.log[g]<0)){patch.log[g]=v.log[g]>0?v.log[g]:2;(patch.read[i]=patch.read[i]||(S.bible.read[i]||[]).slice()).push(c);}});if(patch.read[i]) patch.read[i].sort((a,b)=>a-b);});
+        if(!Object.keys(patch.log).length) return;
+        {Object.assign(S.bible.read,clone(patch.read));Object.assign(S.bible.log,patch.log);saveBible(patch);}
       }
       else if(x.coll==='progress'&&x.id==='garden'){S.garden=normGarden(Object.assign({},S.garden,x.data));enqueue('progress','garden',clone(S.garden),part||x.data);}
       else{
@@ -4123,14 +4130,20 @@ function syncSection(D,set){
   const kids=[el('h3',{text:'Sign in and sync'}),el('p',{class:'hint',id:'s-syncstatus',text:status})];
   if(info.mode==='cloud'){
     const local=D.localDump();
-    if(local.length) kids.push(el('div',{class:'note'},
+    const me=(D.cloud()||{}).uid||'',copied=(D.settings.copied||{})[me];let again=false;
+    if(local.length&&!copied) kids.push(el('div',{class:'note'},
       el('p',{text:'This device has '+local.length+' entries from before you signed in. Copy them into your account so they show on your other devices too.'})));
     kids.push(el('div',{class:'actions'},
-      el('button',{type:'button',class:local.length?'btn':'btn ghost',id:'s-copylocal',onclick:()=>{
+      el('button',{type:'button',class:local.length&&!copied?'btn':'btn ghost',id:'s-copylocal',onclick:()=>{
         const list=D.localDump();
         if(!list.length){msg.textContent='Nothing on this device to copy.';return;}
         if(!bibleReady()||!allLoaded()){msg.textContent='Your account\'s entries are still loading. Try again in a moment.';return;}
+        if(!navigator.onLine){msg.textContent='Connect to the internet first, so nothing you wrote on another device is missed.';return;}
+        const last=(D.settings.copied||{})[me];
+        if(last&&!again){again=true;msg.textContent='You already did this on '+fmtShort(new Date(last))+'. Doing it again can bring back things you have cleared since. Press the button once more if you want to.';return;}
+        again=false;
         const n=importDocs(list,true);
+        D.saveSettings({copied:Object.assign({},D.settings.copied,{[me]:Date.now()})});
         msg.textContent=n?'Adding '+n+' entries to your account. Nothing already in your account is replaced. Where both have something written in the same place, your account\'s version stays there, and this device\'s copy is kept on this device.':'Everything on this device that could be added is already in your account.';
       }},'Copy this device\'s entries to my account'),
       el('button',{type:'button',class:'btn ghost',id:'s-signout',onclick:async()=>{
@@ -5000,7 +5013,7 @@ function renderTodayChapters(){
         const wk=mondayOf(draft.date),now=chs.filter(g=>!chRead(g,wk));
         markRead(now,true,draft.date);noteReading();
         draft.bible.ref=seqLabel(chs);S.autoRead={date:draft.date,ref:draft.bible.ref,chs:now};
-        touchDay();paintHabits();renderProgress();renderStreaks();
+        touchDay();paintHabits();renderProgress();renderStreaks();$('check-bible').focus({preventScroll:true});
       }},'I read '+seqLabel(chs)):''):'',
     offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);expanded.add('bible');paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?')||'',memo||'');
 }
@@ -5040,8 +5053,8 @@ function fillLater(){
       const d=dtFor(k);
       if(d) setDay(k,'text',Object.assign({vtext:dtLine(d)},day.text.ref.trim()?{}:{ref:d.ref}));
     }
-    if(w[k].mark&&day.bible.done&&day.bible.ref.trim()) markReadQuiet(day.bible.ref,k);
-    else if((w[k].bible||w[k].mark)&&day.bible.done&&!day.bible.ref.trim()){
+    if(day.bible.done&&day.bible.ref.trim()&&(w[k].mark||w[k].bible)) markReadQuiet(day.bible.ref,k);
+    else if((w[k].bible||w[k].mark)&&day.bible.done){
       const ref=seqLabel(dayShare(k));
       if(ref){setDay(k,'bible',{ref:ref});markReadQuiet(ref,k);}
     }
