@@ -17,6 +17,7 @@ URL = os.environ.get('STUDY_TEST_URL', 'http://127.0.0.1:8000')
 FAKE = """(()=>{
  const copy=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x)),isO=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const F=window.FAKE={docs:JSON.parse(localStorage.getItem('fake.docs')||'{}'),mode:'ok',oldRules:localStorage.getItem('fake.old')==='1',log:[],waiting:[],subs:new Set()};
+ F.cached=localStorage.getItem('fake.cached')==='1';
  const pend=[];
  const err=c=>Object.assign(new Error('Missing or insufficient permissions.'),{code:c});
  const blocked=p=>F.oldRules&&!p.startsWith('users/');
@@ -56,7 +57,11 @@ FAKE = """(()=>{
   where:(f,op,v)=>query(path,d=>test(d)&&(op==='array-contains'?(d[f]||[]).includes(v):op==='>='?d[f]>=v:d[f]===v)),
   list(){const v=view();return Object.keys(v).filter(k=>k.startsWith(path+'/')&&!k.slice(path.length+1).includes('/')&&test(v[k])).map(k=>snap(k.slice(path.length+1),v[k]));},
   async get(){await read(path+'/x/y');const docs=this.list();return {docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:false}};},
-  onSnapshot(...a){const [next,bad]=args(a);return listen(path,()=>{const docs=this.list();next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:false},docChanges:()=>[]});},bad);}});
+  // FAKE.cached: the device already has everything, so like the real one the server's identical answer
+  // is only passed on to those who asked to hear about metadata
+  onSnapshot(...a){const [next,bad]=args(a),meta=typeof a[0]==='object'&&a[0].includeMetadataChanges;let n=0,was='';
+   const tell=fromCache=>{const docs=this.list();next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache},docChanges:()=>[]});};
+   return listen(path,()=>{const c=F.cached&&!n++,now=JSON.stringify(this.list().map(d=>[d.id,d.data()]));if(F.cached&&!c&&!meta&&now===was) return;was=now;tell(c);if(c&&meta) setTimeout(()=>tell(false),20);},bad);}});
  const id=()=>'id'+Math.random().toString(36).slice(2,10);
  const coll=path=>({...query(path,()=>true),doc:i=>doc(path+'/'+(i||id())),add:async data=>{const d=doc(path+'/'+id());await d.set(data);return d;}});
  const doc=p=>({path:p,id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:()=>read(p),
@@ -403,6 +408,88 @@ class Groups(unittest.TestCase):
         expect(self.page.locator('#g-rename')).to_have_value('Brand new')
 
     # ---- what is shared, and when
+    def comment(self, text, day=None):
+        self.page.evaluate("d=>SLAPP.openDay(d||SLAPP.todayKey(),'text')", day)
+        box = self.page.locator('#view-today textarea:visible').first
+        box.fill(text)
+        box.blur()
+
+    def shared(self, day, text):
+        """waits until the group's copy of that day's comment is text (None: taken out)"""
+        self.page.wait_for_function("([p,t])=>((FAKE.docs[p]||{}).text||null)===t", arg=[f'groups/g1/posts/{day}_u1', text])
+
+    def test_the_group_follows_every_change_to_a_comment(self):
+        self.sign_in(family(self.today), tab=False)
+        y = self.page.evaluate("SLAPP.keyOf(SLAPP.addDays(new Date(),-1))")
+        self.comment('Yesterday', y)
+        self.shared(y, 'Yesterday')
+        self.comment('First version')
+        self.shared(self.today, 'First version')
+        self.comment('Second version')
+        self.shared(self.today, 'Second version')
+        self.comment('')
+        self.shared(self.today, None)
+        self.comment('Third version')
+        self.shared(self.today, 'Third version')
+        for switch in ('#s-sh-comments', '#s-sh-g-g1'):
+            with self.subTest(switch):
+                self.page.evaluate("()=>SLAPP.goSettings('shareSection')")
+                self.page.locator(switch).click()
+                self.shared(self.today, None)
+                self.shared(y, None)
+                self.page.locator(switch).click()
+                self.shared(self.today, 'Third version')
+                self.shared(y, 'Yesterday')
+
+    def test_earlier_comment_can_be_shared_after_reopening(self):
+        docs = family(self.today)
+        y = self.page.evaluate("SLAPP.keyOf(SLAPP.addDays(new Date(),-1))")
+        docs['users/u1/app/tracker/days/' + y] = {'date': y, 'updatedAt': 5, 'text': {'note': 'From yesterday'}}
+        self.page.evaluate("()=>localStorage.setItem('fake.cached','1')")
+        self.sign_in(docs)
+        self.page.locator('.grp-card').click()
+        self.button('Earlier day').click()
+        expect(self.page.locator('.gyours')).to_contain_text('has not been shared with this group')
+        self.button('Share it').click()
+        self.shared(y, 'From yesterday')
+
+    def test_half_typed_comment_is_not_shared_early(self):
+        docs = self.others()
+        docs['people/u1'] = {'name': 'Ann'}
+        self.sign_in(docs, tab=False)
+        self.page.evaluate("()=>SLAPP.openDay(SLAPP.todayKey(),'text')")
+        self.page.locator('#view-today textarea:visible').first.type('Half a th')
+        # joining on another device brings the group in while the box still has the cursor
+        self.page.evaluate("()=>{FAKE.docs['groups/g1'].members.push('u1');FAKE.fire();}")
+        self.page.wait_for_function("SLG._G.postsIn.g1")
+        self.page.evaluate("()=>FAKE.fire()")
+        self.page.wait_for_timeout(300)
+        self.assertIsNone(self.doc(f'groups/g1/posts/{self.today}_u1'))
+
+    def test_joining_with_another_form_open(self):
+        self.sign_in(self.others(), path='/?join=' + CODE)
+        self.page.evaluate('()=>{SLG._G.wait={slow:50,stop:1e8}}')
+        self.button('Create a group').click()
+        self.page.locator('#g-new-name').fill('Half typed')
+        self.page.locator('#g-inv-name').fill('Ann')
+        self.button('Join Sample family').click()
+        expect(self.page.locator('.gnow')).to_contain_text('Sample family is ready.')
+        self.page.wait_for_timeout(200)
+        expect(self.page.locator('.gnow')).to_contain_text('Sample family is ready.')
+        expect(self.page.locator('#g-new-name')).to_have_value('Half typed')
+
+    def test_leaving_after_being_removed_still_takes_comments_out(self):
+        mine = f'groups/g1/posts/{self.today}_u1'
+        docs = family(self.today, 'u2')
+        docs[mine] = {'uid': 'u1', 'name': 'Ann', 'date': self.today, 'kind': 'dt', 'text': 'Mine', 'updatedAt': 2}
+        self.manage(docs)
+        # removed on the server, but this page has not heard yet
+        self.page.evaluate("""()=>{FAKE.docs['groups/g1'].members=['u2'];const fs=SLG._G.cloud.fs,c=fs.collection;
+            fs.runTransaction=()=>Promise.reject({code:'permission-denied'});}""")
+        self.button('Leave this group').click()
+        self.msg('You have left Sample family.')
+        self.page.wait_for_function('p=>!FAKE.docs[p]', arg=mine)
+
     def test_progress_stays_private_until_your_choices_are_known(self):
         docs = self.others()
         docs['people/u1'] = {'name': 'Ann', 'share': {'progress': False}}

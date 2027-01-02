@@ -114,6 +114,8 @@ function limit(p,onSlow){
   return Promise.race([p,stop]).finally(end);
 }
 let tries=0,running=0;
+/* news about something you have moved on from: shown, but without scrolling you to it */
+function sayQuietly(m){G.msg=m;G.msgAt='';G.msgErr=false;G.msgBy=0;announce(m);render();}
 /* where you are on the page, to tell whether you have gone on to something else since */
 const spot=()=>[A.tab(),G.view.mode,G.view.gid,G.form];
 const unmoved=was=>spot().every((x,i)=>x===was[i]);
@@ -140,7 +142,7 @@ async function attempt(o){
     if(o.then) o.then(v);
     if(here&&o.go) o.go(v);
     else if(here) say(o.said,o.at);
-    else if(!G.msg||G.msgBy===n){G.msg=o.said;G.msgAt='';G.msgErr=false;G.msgBy=0;announce(o.said);render();}
+    else if(!G.msg||G.msgBy===n) sayQuietly(o.said);
   };
   const landed=async e=>{
     if(!o.landed||(e&&e.say)) return false;
@@ -205,13 +207,15 @@ function listenAll(){
   G.unsubs=[peopleRef().onSnapshot({includeMetadataChanges:true},s=>{
     G.me=(s.exists&&s.data())||{};
     /* nothing saved here and no answer yet: what you chose to share is not known, so share nothing */
+    const first=!G.meLoaded;
     if(s.exists||!s.metadata.fromCache) G.meLoaded=true;
     if(!s.metadata.fromCache) allowed('people');
     if(!s.metadata.hasPendingWrites) meSaved=JSON.parse(JSON.stringify(G.me));
     if(!s.metadata.hasPendingWrites){syncProgress();}
     if(!G.notifyReady){G.notifyReady=true;setupNotify();}
     if(G.me.testResult&&testAt&&G.me.testResult.at>testAt&&A.tab()==='settings'){const b=$('notifySection');if(b) b.replaceWith(notifySection());}
-    shareToday();refreshToday();render();
+    if(first&&G.meLoaded) Object.keys(G.groups).forEach(gid=>shareToday(gid));
+    refreshToday();render();
   },e=>{G.meLoaded=true;G.deny.people=oldRules(e);render();}),
   fs().collection('groups').where('members','array-contains',G.uid).onSnapshot({includeMetadataChanges:true},snap=>{
     const next={};
@@ -228,7 +232,10 @@ function listenAll(){
     if(JSON.stringify(Object.values(G.groups).map(g=>g.weekly||null))!==weeklyBefore) A.refreshPlan();
     syncProgress();refreshToday();
     if(G.trying&&!G.busy&&G.groups[G.trying.gid]) G.trying.finish(G.trying.gid);
-    else if(G.opening&&G.groups[G.opening.gid]&&G.view.mode==='list'&&!G.form) goTo(G.opening.gid,G.opening.mode);else render();
+    else if(G.opening&&G.groups[G.opening.gid]){
+      if(G.view.mode==='list'&&!G.form) goTo(G.opening.gid,G.opening.mode);
+      else{const name=G.groups[G.opening.gid].name;G.opening=null;sayQuietly(name+' is ready. You will find it on the Groups page.');}
+    }else render();
     badge();tryPendingOpen();
   },e=>{G.loaded=true;G.deny.groups=oldRules(e);G.loadErr=G.deny.groups?'':explain(e,{not:'Your groups could not be loaded.'});render();})];
 }
@@ -240,10 +247,10 @@ function watchGroup(gid){
   /* a listener can be refused for a moment while a group you just started or joined is still
      saving; try again shortly while you are still in the group */
   const listen=(key,q,i,tries)=>{
-    G.subs[gid][i]=q.onSnapshot(snap=>{
+    G.subs[gid][i]=q.onSnapshot({includeMetadataChanges:key==='posts'},snap=>{
       const m={};snap.docs.forEach(d=>{m[d.id]=Object.assign({id:d.id},d.data());});
       G[key][gid]=m;
-      if(key==='posts'&&!snap.metadata.fromCache&&!G.postsIn[gid]){G.postsIn[gid]=true;shareToday();}
+      if(key==='posts'&&!snap.metadata.fromCache&&!G.postsIn[gid]){G.postsIn[gid]=true;shareToday(gid);}
       render();badge();
     },()=>{setTimeout(()=>{if(G.subs[gid]&&G.groups[gid]&&tries<20) listen(key,q,i,tries+1);},1500*Math.min(1+tries,6));});
   };
@@ -308,7 +315,7 @@ async function inGroup(gid){
 function goTo(gid,mode){
   if(!G.groups[gid]){G.opening={gid:gid,mode:mode};say('Done. Opening the group...');if(G.loadErr||rulesOff()) listenAll();
     const wait=G.opening;
-    setTimeout(()=>{if(G.opening===wait) say('The group is ready, but the app is having trouble loading it. It will show here as soon as it connects again.');},G.wait.slow);
+    setTimeout(()=>{if(G.opening===wait&&!G.groups[gid]) say('The group is ready, but the app is having trouble loading it. It will show here as soon as it connects again.');},G.wait.slow);
     return;}
   if(mode==='feed'&&A.tab()==='groups'){openFeed(gid);return;}
   G.opening=null;G.view={mode:mode,gid:gid,date:todayKey()};say('');badge();
@@ -372,7 +379,7 @@ function leaveGroup(gid){
   if(!confirm(alone?'You are the only one in '+g.name+'. Leaving deletes the group. Continue?'
     :'Leave '+g.name+'? Your comments are removed from it.')) return;
   const base=groupRef(gid);
-  let more=[];
+  let more=[],clean=false;
   attempt({at:'leave:'+gid,doing:'Leaving '+g.name+'...',not:'You have not left '+g.name+'.',landed:async()=>!(await inGroup(gid)),
     run:async()=>{
       /* everything you wrote there, not only the last weeks shown here */
@@ -387,9 +394,12 @@ function leaveGroup(gid){
         else if(owner) t.update(base,{owner:others[0],members:others});
         else t.update(base,{members:FV().arrayRemove(G.uid)});
       });
+      clean=true;
     },
     said:'You have left '+g.name+'.',
     then:()=>{
+      /* already out (removed by someone else, say): your own comments can still be taken back */
+      if(!clean) more=more.concat(Object.values(G.posts[gid]||{}).filter(p=>p.uid===G.uid).map(p=>base.collection('posts').doc(p.id)));
       more.forEach(r=>r.delete().catch(()=>{}));
       G.gone[gid]=true;stopGroup(gid);delete G.groups[gid];
       /* so joining again shares afresh */
@@ -441,7 +451,7 @@ function dayChanged(day){
   if(!G.cloud||!day) return;
   dirtyDays.add(day.date);
   clearTimeout(dayTimer);
-  dayTimer=setTimeout(()=>{dirtyDays.forEach(syncShares);dirtyDays.clear();},1500);
+  dayTimer=setTimeout(()=>{dirtyDays.forEach(k=>syncShares(k));dirtyDays.clear();},1500);
   progressChanged();
 }
 function progressChanged(){
@@ -450,19 +460,21 @@ function progressChanged(){
   progTimer=setTimeout(syncProgress,2000);
 }
 /* daily text comment (and, if chosen, the Bible reading line) for one day, in each group */
-function syncShares(k,addOnly){
+function syncShares(k,only){   /* only: {add: group id} adds what that group does not have yet, and changes nothing else */
   if(!G.cloud||!G.meLoaded||!myName()) return;
   if(recentDays(8).indexOf(k)<0) return;
   const day=A.day(k),sh=share();
   const t=day&&day.text,b=day&&day.bible;
+  const add=(only&&only.add)||'';
   sortedGroups().forEach(g=>{
+    if(add&&g.id!==add) return;
     const on=groupOn(g.id)&&!dayPrivate(k);
     const want=[
       {id:k+'_'+G.uid,kind:'dt',text:on&&sh.comments?nz(t&&t.note):'',ref:t?nz(t.ref):''},
       {id:k+'_'+G.uid+'_b',kind:'bible',text:on&&sh.bible?nz(b&&b.line):'',ref:b?nz(b.ref):''}];
     want.forEach(w=>{
       const have=(G.posts[g.id]||{})[w.id],key=g.id+'/'+w.id;
-      if(addOnly&&(have||!w.text)) return;
+      if(add&&(have||!w.text)) return;
       const sig=w.text?w.text+'|'+w.ref+'|'+myName():'';
       if(G.sent[key]===sig) return;
       if(!w.text&&!have&&G.sent[key]===undefined) return;
@@ -480,8 +492,12 @@ function syncShares(k,addOnly){
   });
 }
 /* when a group opens: today's comment, if it is not there yet (you wrote it before you joined, say).
-   Only ever adds. Comments from earlier days wait for you to tap Share it. */
-function shareToday(){if(sortedGroups().every(g=>G.postsIn[g.id])) syncShares(todayKey(),true);}
+   Only ever adds, and never while you are typing (that is shared when you finish). Comments from
+   earlier days wait for you to tap Share it. */
+function shareToday(gid){
+  const ae=document.activeElement,t=$('view-today');
+  if(G.postsIn[gid]&&!dirtyDays.size&&!(t&&ae&&t.contains(ae)&&/^(TEXTAREA|INPUT)$/.test(ae.tagName))) syncShares(todayKey(),{add:gid});
+}
 /* what went wrong sharing one day's comments with a group, if anything did */
 function shareProblem(gid,k,goneOnly){
   for(const id of [k+'_'+G.uid,k+'_'+G.uid+'_b']){
@@ -490,7 +506,7 @@ function shareProblem(gid,k,goneOnly){
   }
   return '';
 }
-function resyncAll(){recentDays(8).forEach(syncShares);syncProgress();}
+function resyncAll(){recentDays(8).forEach(k=>syncShares(k));syncProgress();}
 function progressDoc(){
   const sh=share(),t=todayKey(),y=keyOf(addDays(new Date(),-1));
   const doneOn=(key)=>{const a=A.day(t),b=A.day(y);return a&&a[key]&&a[key].done?t:(b&&b[key]&&b[key].done?y:'');};
