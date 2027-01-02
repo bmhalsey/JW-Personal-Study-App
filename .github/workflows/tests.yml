@@ -23,6 +23,7 @@ jobs:
           node --check adapters.js
           node --check intros.js
           node --check scenes.js
+          node --check recaps.js
           node --check sw.js
           node --check together.js
           node --check functions/index.js

@@ -23,13 +23,13 @@ FAKE_SYNC = """(()=>{
  const isO=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const deep=(a,b)=>{const o={...a};Object.keys(b).forEach(k=>{o[k]=isO(b[k])&&isO(o[k])?deep(o[k],b[k]):b[k];});return o;};
  const subs=new Set(),local=[],F=window.FAKE={ready:false,srv,put,fire:()=>subs.forEach(s=>s()),arrive:()=>{F.ready=true;F.fire();}};
- const view=()=>{const v=F.ready?srv():{};local.forEach(w=>{v[w.p]=w.merge?deep(v[w.p]||{},w.data):w.data;});return v;};
+ const view=()=>{const v=F.ready?srv():JSON.parse(localStorage.getItem('fake.cache')||'{}');local.forEach(w=>{v[w.p]=w.merge?deep(v[w.p]||{},w.data):w.data;});return v;};
  const query=path=>({limit:()=>query(path),where:()=>query(path),orderBy:()=>query(path),get:async()=>({docs:[],empty:true,forEach(){}}),onSnapshot(a,b){
   const next=typeof a==='function'?a:b,run=()=>{const v=view(),docs=Object.keys(v).filter(k=>k.startsWith(path+'/')&&!k.slice(path.length+1).includes('/')).map(k=>({id:k.slice(path.length+1),data:()=>JSON.parse(JSON.stringify(v[k]))}));
    next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:!F.ready},docChanges:()=>[]});};
-  subs.add(run);if(F.ready||local.length) setTimeout(run,0);return()=>subs.delete(run);}});
+  subs.add(run);if(F.ready||local.length||localStorage.getItem('fake.cache')) setTimeout(run,0);return()=>subs.delete(run);}});
  const coll=path=>({...query(path),doc:id=>doc(path+'/'+(id||Math.random().toString(36).slice(2)))});
- const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async()=>({exists:false,data:()=>undefined}),onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
+ const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async o=>{if(!o) return {exists:false,data:()=>undefined};if(!F.ready) throw Object.assign(new Error('offline'),{code:'unavailable'});const v=srv()[p];return {exists:!!v,data:()=>v};},onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
   update:async()=>{},delete:async()=>{},set:(data,o)=>{const w={p,data:JSON.parse(JSON.stringify(data)),merge:!!(o&&o.merge)};local.push(w);setTimeout(F.fire,0);
    return new Promise(res=>{const t=()=>{if(!F.ready) return setTimeout(t,50);const s=srv();s[p]=w.merge?deep(s[p]||{},w.data):w.data;put(s);local.splice(local.indexOf(w),1);F.fire();res();};setTimeout(t,30);});}});
  const fs={enablePersistence:async()=>{},doc,collection:coll,collectionGroup:()=>query('none'),batch:()=>({set(){},delete(){},update(){},commit:async()=>{}})},firestore=()=>fs;
@@ -71,10 +71,18 @@ class WeekAndGarden(unittest.TestCase):
         self.page.locator('[data-tab="week"]').click()
 
     def stop(self, key):
-        self.page.locator(f'[data-stop="{key}"]').click()
+        self.page.locator('#wkFam' if key == 'fam' else f'[data-stop="{key}"]').click()
 
     def button(self, name, exact=True):
         return self.page.get_by_role('button', name=name, exact=exact)
+
+    def plan(self, text):
+        """types this week's reading in the plan"""
+        fold = self.page.locator('#planFold')
+        if fold.get_attribute('open') is None:
+            fold.locator('> summary').click()
+        self.page.locator('#myReading').fill(text)
+        self.page.locator('#myReading').blur()
 
     def unfold(self):
         shut = self.page.locator('#weekForm .wcard-toggle[aria-expanded="false"]:visible')
@@ -209,19 +217,24 @@ class WeekAndGarden(unittest.TestCase):
 
     def test_a_tap_before_the_read_through_arrives_cannot_blank_it(self):
         k = self.monday()
-        self.seed('weeks', k, {'start': k, 'myReading': 'Genesis 1-3', 'updatedAt': 1000})
+        self.seed('weeks', k, {'start': k, 'myReading': 'Genesis 1-2', 'updatedAt': 1000})
         self.seed('progress', 'bible', {'read': {'0': [1], '39': [5, 6, 7]}, 'path': 'whole', 'updatedAt': 1000})
         self.slow('progress', 2500)
         self.page.goto(URL)
         self.week()
         self.stop('read')
-        self.button('Genesis 2').click()
-        expect(self.page.locator('#statusText')).to_contain_text('Still loading')
+        expect(self.page.locator('#wkPanel')).to_contain_text('Loading your reading…')
+        expect(self.page.locator('.wkch')).to_have_count(0)
+        self.button('Today').click()
+        self.page.locator('#check-bible').click()
+        self.week()
         self.page.wait_for_timeout(3000)
-        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1], '39': [5, 6, 7]})
+        # nothing is lost, and the early tap is counted once the reading is here
+        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2], '39': [5, 6, 7]})
+        self.stop('read')
         self.button('Genesis 2').click()
         self.saved()
-        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2], '39': [5, 6, 7]})
+        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1], '39': [5, 6, 7]})
 
     def test_daily_text_dots_keep_that_days_notes(self):
         today = self.page.evaluate("new Date().toLocaleDateString('en-CA')")
@@ -244,13 +257,14 @@ class WeekAndGarden(unittest.TestCase):
     def test_chapters_tick_from_week_and_count_for_today(self):
         self.week()
         self.stop('read')
-        self.button('Use this').click()
-        expect(self.page.locator('.wktitle')).to_have_text('Genesis 1-5')
+        self.plan('Genesis 1-5')
+        expect(self.page.locator('.wktitle')).to_have_text('Begin at Genesis 1')
         expect(self.page.locator('.wkopen')).to_have_attribute('href', re.compile(r'^jwlibrary:///finder.*bible=01001001$'))
         self.button('Genesis 1').click()
         self.button('Genesis 2').click()
         expect(self.button('Genesis 2')).to_have_attribute('aria-pressed', 'true')
-        expect(self.page.locator('.wkhint').first).to_contain_text('3 left')
+        expect(self.page.locator('.wktitle')).to_have_text('Pick up at Genesis 3')
+        expect(self.page.locator('.wkfrom')).to_have_text('You left off after Genesis 2')
         expect(self.page.locator('.wkopen')).to_contain_text('Genesis 3')
         self.button('Genesis 2').click()
         self.saved()
@@ -302,11 +316,11 @@ class WeekAndGarden(unittest.TestCase):
     def test_days_order_the_path_and_travel_in_a_backup(self):
         self.week()
         self.button('Choose my days').click()
-        for stop, day in (('Ministry', 'Tuesday'), ('Midweek meeting', 'Wednesday'), ('Family Worship', 'Friday'), ('Weekend meeting', 'Saturday')):
+        for stop, day in (('Ministry', 'Tuesday'), ('Midweek meeting', 'Wednesday'), ('Weekend meeting', 'Saturday')):
             self.page.get_by_role('group', name=stop + ' day').get_by_role('button', name=day).click()
         self.button('Done').click()
         order = lambda: self.page.locator('.wkstop').evaluate_all('x=>x.map(b=>b.dataset.stop)')
-        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'fam', 'we'])
+        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'we'])
         self.saved()
         self.button('Settings').click()
         self.page.get_by_text('Restore a backup', exact=True).click()
@@ -316,7 +330,7 @@ class WeekAndGarden(unittest.TestCase):
         self.assertEqual(docs['progress/garden']['day_mw'], 2)
         self.page.reload(wait_until='networkidle')
         self.week()
-        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'fam', 'we'])
+        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'we'])
 
     def test_look_back_asks_one_question_at_a_time_and_carries_on(self):
         k = self.monday(1)
@@ -358,8 +372,9 @@ class WeekAndGarden(unittest.TestCase):
         self.page.get_by_role('group', name='Midweek meeting day').get_by_role('button', name='Thursday').click()
         self.button('Done').click()
         self.stop('read')
-        self.button('Use this').click()
-        self.page.locator('.wkch').first.click()
+        # no place to pick up is guessed, and nothing can be ticked, before the saved reading is here
+        expect(self.page.locator('.wkhint').first).to_have_text('Loading your reading…')
+        expect(self.page.locator('.wkch')).to_have_count(0)
         self.button('Previous week').click()
         self.stop('text')
         self.button('Monday').click()
@@ -572,7 +587,9 @@ class WeekAndGarden(unittest.TestCase):
     def test_a_morning_without_a_connection_catches_up_later(self):
         today, other = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday(1, 1)
         k = self.monday()
-        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'39': [5]}, 'path': 'whole', 'updatedAt': 5},
+        # read up to yesterday, so today's share is one chapter on any day of the week
+        di = self.page.evaluate('(new Date().getDay()+6)%7')
+        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'0': list(range(1, di + 1)), '39': [5]}, 'path': 'whole', 'updatedAt': 5},
                     f'days/{other}': {'date': other, 'updatedAt': 5, 'text': {'note': 'n'}}})
         self.button('Today').click()
         self.page.locator('#check-bible').click()
@@ -582,9 +599,8 @@ class WeekAndGarden(unittest.TestCase):
         self.page.wait_for_timeout(500)
         self.page.evaluate('FAKE.arrive()')
         self.page.wait_for_timeout(2500)
-        ch = self.page.evaluate('(new Date().getDay()+6)%7') + 1
-        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis {ch}')
-        self.assertEqual(self.server('progress/bible')['read'], {'0': [ch], '39': [5]})
+        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis {di + 1}')
+        self.assertEqual(self.server('progress/bible')['read'], {'0': list(range(1, di + 2)), '39': [5]})
 
     def test_ticking_the_daily_text_early_never_fills_in_bible_reading(self):
         today, k = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday()

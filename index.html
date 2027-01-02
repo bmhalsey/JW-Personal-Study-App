@@ -789,6 +789,19 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .wkstop.now .wkring::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:3px solid #FFD98A;animation:scTwinkle 3s ease-in-out infinite}
 .wkstop[aria-pressed="true"] .wkring{box-shadow:0 0 0 4px #FFFFFF,0 3px 10px rgba(10,29,51,.4)}
 .wkstop[aria-pressed="true"] .wkname{box-shadow:0 0 0 3px #FFFFFF}
+/* the Family Worship butterfly: beside the path, never on it */
+.wkfam{--fly:#8FD0E8;position:absolute;left:88%;top:57%;transform:translate(-50%,-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:58px;padding:2px 0;border:0;background:none;color:#14262B;font:700 14px/1.2 var(--font-body);cursor:pointer;border-radius:20px}
+.wkfam[hidden]{display:none}
+.wkfam.gold{--fly:#F2A93B}
+.wkfly{width:58px;height:48px;filter:drop-shadow(0 2px 3px rgba(10,29,51,.35))}
+.wkfly svg{width:100%;height:100%;display:block;overflow:visible}
+.wkfam.gold .wkfly{filter:drop-shadow(0 0 9px rgba(255,217,138,.9))}
+.wkfam[aria-pressed="true"] .wkname{box-shadow:0 0 0 3px #FFFFFF}
+.fly-w path{transition:fill .9s ease}
+.fly-w{animation:flyW 3.600s ease-in-out infinite;transform-origin:0 0}
+.fly-b{animation:flyB 7s ease-in-out infinite}
+@keyframes flyW{0%,46%,54%,100%{transform:scaleX(1)}50%{transform:scaleX(.42)}58%{transform:scaleX(.5)}62%{transform:scaleX(1)}}
+@keyframes flyB{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-4px) rotate(4deg)}}
 .gdhot{position:absolute;inset:0;z-index:1}
 .gdspot{position:absolute;transform:translate(-50%,-50%);padding:0;border:0;background:none;cursor:pointer;border-radius:40px}
 .gdspot.bed{width:23%;height:74px;display:flex;align-items:flex-end;justify-content:center;transform:translate(-50%,-38px);border-radius:16px}
@@ -821,6 +834,38 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .wktick[aria-pressed="true"] .wkbox{border-color:transparent;background:rgba(255,255,255,.55)}
 .wknote{align-self:flex-start;min-height:44px;font-weight:600}
 .wknote+.wklinks,.wktick+.wknote,.wkticks+.wknote{margin-top:-8px}
+/* where you left off, the day tiles and the other small cards in the reading stop */
+.wkfrom{margin:-6px 0 -8px;font-weight:600;color:var(--muted)}
+.wktiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:8px}
+.wktile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 10px;border-radius:14px;background:var(--surface);color:var(--fg)}
+.wktile span{font-size:13px;font-weight:600;color:var(--muted)}
+.wktile .nobr{white-space:nowrap;font:inherit;color:inherit}.wktile b{font:700 17px/1.2 var(--font-display);overflow-wrap:break-word}
+.wktile.now{background:var(--suncard);color:var(--on-suncard)}.wktile.now span{color:inherit}
+.wkch.named{min-width:0}
+.wkcarry{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-radius:18px;background:var(--heat1)}
+.wkcarry>p{margin:0}
+.btn>svg{flex:none;margin-right:8px;vertical-align:-4px}
+.strow{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.stlist{display:flex;flex-direction:column;gap:10px}
+.stopt{display:flex;flex-direction:column;gap:2px;min-height:56px;padding:12px 16px;border:2px solid var(--line-strong);border-radius:16px;background:transparent;color:var(--fg);font:500 15px/1.35 var(--font-body);text-align:left;cursor:pointer}
+.stopt b{font:700 18px/1.25 var(--font-display)}
+.stopt span{color:var(--muted)}
+.stopt[aria-pressed="true"]{background:var(--suncard);border-color:var(--sun);color:var(--on-suncard)}
+.stopt[aria-pressed="true"] span{color:inherit}
+.stnew b{color:var(--fg)}
+.ltcard{padding-bottom:10px}
+.ltcard .wkkick{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;text-transform:none;letter-spacing:0;font-size:15px}
+.ltday{font-weight:500}
+.ltrecap{margin:0;font-size:16px;line-height:1.5}
+.ltnote{margin:0;display:flex;flex-direction:column;align-items:flex-start;padding-left:12px;border-left:3px solid var(--sun)}
+.ltnote .link{min-height:44px;font-size:14px;font-weight:700}
+.ltnote span{white-space:pre-line;overflow-wrap:anywhere}
+.ltdone{margin:0;font-weight:700}
+.ltcard label,.ltcard summary,.ltcard .hint a{color:inherit}
+.ltstory{border:0;background:none;padding:0}
+.ltstory summary{display:inline-flex;align-items:center;min-height:44px;font-size:16px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.ltstory .ltrecap{margin:0 0 10px}
+#lastTime:not(:empty){margin-bottom:12px}
 .wklinks{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px}
 .wklinks .link{min-height:44px;font-weight:600;text-align:left}
 .wkchs{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:8px}
@@ -879,6 +924,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
   .gdname{display:none}
   .wkstop{font-size:13px;gap:1px}.wkname{padding:5px 8px}
   .wkring{transform:scale(.84)}
+  .wkfam{left:89%;min-width:48px;font-size:12px}.wkfly{width:46px;height:38px}
   #wkGarden{padding-inline:12px;font-size:13px;right:8px;bottom:8px}
   .wknav>div{min-width:0}.wknav h2{font-size:13px}.wknav button{width:34px}
 }
@@ -942,7 +988,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
     <section class="view" id="view-week" hidden>
       <div class="wkpath" id="weekPath">
         <div class="wkscene" id="wkScene">
-          <div class="wkstage"><div class="wkart"></div><div class="wkstops" role="group" aria-label="Steps this week"></div></div>
+          <div class="wkstage"><div class="wkart"></div><div class="wkstops" role="group" aria-label="Steps this week"></div><button type="button" class="wkfam" id="wkFam" aria-pressed="false" hidden></button></div>
           <div class="wktop">
             <div class="wkpill wknav">
               <button type="button" id="wprev" aria-label="Previous week"></button>
@@ -1021,6 +1067,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 <script src="adapters.js"></script>
 <script src="intros.js"></script>
 <script src="scenes.js"></script>
+<script src="recaps.js"></script>
 <script src="app.js"></script>
 <script src="together.js"></script>
 </body>

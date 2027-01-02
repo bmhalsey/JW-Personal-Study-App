@@ -17,8 +17,9 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 ## Week and the garden
 
-- **Week** is a path toward sunrise (Proverbs 4:18): daily text, Bible reading, then the meetings, Family Worship and ministry in the order of the days chosen under **Choose my days** (also in Settings; the days sync). Rings fill as steps are done and the sky brightens with them. Nothing is ever marked as missed; an open step says "Still open".
+- **Week** is a path toward sunrise (Proverbs 4:18): daily text, Bible reading, then the meetings and ministry in the order of the days chosen under **Choose my days** (also in Settings; the days sync). Rings fill as steps are done and the sky brightens with them. Nothing is ever marked as missed; an open step says "Still open".
 - Tapping a day or a chapter on Week writes to the same records as Today. Only the changed boxes of a day or week are saved, so two devices, or a tap made while notes are still loading, never blank each other.
+- **Family Worship** is a bonus, not a step: a butterfly beside the path. It has no day, is never called open, and the light, flowers and trees never depend on it. In each week it was had (`family` in the week's record, past weeks included) the butterfly turns gold and joins the garden. The setting hides all of it and deletes nothing.
 - **More for this week** holds the workbook reading, assignment, public talk notes, monthly report and questions about the week. Boxes from earlier versions of the page appear there, still editable, on weeks where something was written in them (`old:true` in `WEEK_FIELDS`). Never remove a field from `WEEK_FIELDS` or `PATH_FIELDS` in `app.js`: what is not listed there is not loaded, searched or backed up.
 - **My garden** grows from weeks with the reading finished, "Studied" ticked for both meetings (or marked as having no meeting) and the daily text on five or more days. With no reading planned, reading on five days counts. Four good weeks, in a row or not, grow a tree named for what was read; its fruit are gems from those weeks. Past weeks in flower are kept in `progress/garden` and never removed.
 - `scenes.js` draws both pictures and never touches notes. Motion stops when the device asks for reduced motion.
@@ -55,7 +56,10 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 ## Reading paths, groups and notifications
 
-- **Reading paths** (Week, Bible reading, My reading plan, or Settings): the whole Bible in order, the Meeting Workbook's weekly reading, or **By topic**: eight topics like those on jw.org's Bible Teachings pages, five short readings each, with JW Library links. The Memorial Bible reading from the daily text book is added on top in the days before the Memorial (it can be turned off).
+- **Where you are** comes from the chapters marked as read. `progress/bible` holds `read` (the chapters), `log` (when each was marked read, or unmarked, one entry per chapter so ticks from two devices add up), `start`/`startAt` (a chosen starting point), `reread`/`again` (reading a part again, kept apart from `read`) and `stop` (the verse where you stopped). Changing the start writes only `start` and this week's plan, never `read`. Before an unsent change to this record goes out it is fitted onto what the account holds at that moment (`rebaseBible`), so a device that was offline never takes chapters away.
+- The plan suggests each week from where you left off, skips chapters already read, stops at natural breaks and circles back after Revelation. What is left is shared out over the days that remain, worked out fresh each day and never stored. Unfinished chapters move to the next week only when **Carry over** is tapped; they go in the week's own `carryW` box (`carry` for the Workbook), so a plan already typed there, or shared with a group, never changes. One tap on Bible reading marks at most a usual day's share as read.
+- **Last time** (Week and Today) shows what was read last, with your gem from that day and a box for another thought (`thought` in the day's Bible reading). `recaps.js` holds the chapter recaps (Genesis so far), written for this app in plain original words and checked against the chapter and the jw.org pages it lists: no quotations, nothing speculative. Chapters without one show your own notes.
+- **Reading paths** (Week, Bible reading, My reading plan, or Settings): the whole Bible from any starting point, the Meeting Workbook's weekly reading, or **By topic**: eight topics like those on jw.org's Bible Teachings pages, five short readings each, with JW Library links. The Memorial Bible reading from the daily text book is added on top in the days before the Memorial (it can be turned off).
 - **Groups** (`together.js`, needs sign-in): start a group, invite people with a link or an 8-character code, and see each other's daily text comments, hearts, replies and progress rings. Daily text comments are shared by default; progress is shared unless turned off; Bible reading notes only if turned on. Anyone can leave; whoever starts a group can rename it, make a new code, remove people and hide comments. One person's Meeting Workbook reading fills in for everyone in the group.
 - **Notifications**: reminders for the daily text and Bible reading at chosen times (skipped when already done), Saturday planning, a monthly backup reminder, and instant notices for hearts and replies. They are sent by the Cloud Functions in `functions/` through Firebase Cloud Messaging. On iPhone they need the app on the Home Screen (iOS 16.4 or later).
 - `firestore.rules` decides who can read and write what: your own notes stay yours, and a group's posts are visible only to its members. `tests/firebase/rules.test.mjs` checks those rules on the Firebase emulator.
@@ -94,6 +98,7 @@ node --check adapters.js
 node --check sw.js
 node --check intros.js
 node --check scenes.js
+node --check recaps.js
 node --check together.js
 node --test tests/storage.test.cjs
 node --test functions/test/logic.test.js
