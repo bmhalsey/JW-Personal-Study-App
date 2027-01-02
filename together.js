@@ -818,7 +818,7 @@ function feedView(gid){
     const why=!share().comments?'Your daily text comments are private.':dayPrivate(k)?'You kept this day private.':!groupOn(gid)?'You are not sharing with this group.':(mine&&nz(mine.text.note))?(G.sent[gid+'/'+k+'_'+G.uid]?'Sharing your comment...':G.postsIn[gid]?'Your comment for this day has not been shared with this group.':'Loading...'):'';
     const offer=why.indexOf('Your comment for')===0&&myName();
     kids.push(el('div',{class:'gcard gyours'},el('p',{text:why||'Add your comment on Today and it shows here.'}),
-      el('div',{class:'actions'},offer?el('button',{type:'button',class:'btn',onclick:()=>{syncShares(k);render();}},'Share it'):null,el('button',{type:'button',class:'btn ghost',onclick:()=>A.openDay(k,'text')},why&&why!=='Sharing your comment...'?'Open Today':'Write your comment'))));
+      el('div',{class:'actions'},offer?el('button',{type:'button',class:'btn',onclick:()=>{syncShares(k,{add:gid});render();}},'Share it'):null,el('button',{type:'button',class:'btn ghost',onclick:()=>A.openDay(k,'text')},why&&why!=='Sharing your comment...'?'Open Today':'Write your comment'))));
   }
   return kids;
 }

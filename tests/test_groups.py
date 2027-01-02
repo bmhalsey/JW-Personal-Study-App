@@ -445,13 +445,15 @@ class Groups(unittest.TestCase):
         docs = family(self.today)
         y = self.page.evaluate("SLAPP.keyOf(SLAPP.addDays(new Date(),-1))")
         docs['users/u1/app/tracker/days/' + y] = {'date': y, 'updatedAt': 5, 'text': {'note': 'From yesterday'}}
+        docs['groups/g2'] = {'name': 'Second group', 'owner': 'u1', 'members': ['u1'], 'code': 'AAAABBBB', 'createdAt': 2}
         self.page.evaluate("()=>localStorage.setItem('fake.cached','1')")
         self.sign_in(docs)
-        self.page.locator('.grp-card').click()
+        self.page.locator('.grp-card').filter(has_text='Sample family').click()
         self.button('Earlier day').click()
         expect(self.page.locator('.gyours')).to_contain_text('has not been shared with this group')
         self.button('Share it').click()
         self.shared(y, 'From yesterday')
+        self.assertIsNone(self.doc(f'groups/g2/posts/{y}_u1'))      # only the group you are looking at
 
     def test_half_typed_comment_is_not_shared_early(self):
         docs = self.others()
