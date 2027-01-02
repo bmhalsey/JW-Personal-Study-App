@@ -5486,7 +5486,19 @@ function fmtButtons(getTa,before){
     onclick:()=>{const ta=getTa();if(!ta||!document.body.contains(ta)) return;if(before) before();ta.focus();b[4](ta);}},
     b[2]?svg(b[2]):null,b[1]||null));
 }
+/* Runs fn a moment after you leave a box, but never while a finger or the mouse is still down:
+   what fn hides or shrinks would pull the button you are pressing out from under it. */
+let pressed=false;
+const afterPress=[];
+function setupPress(){
+  const up=()=>{pressed=false;setTimeout(()=>{if(!pressed) afterPress.splice(0).forEach(f=>f());},50);};
+  document.addEventListener('pointerdown',()=>{pressed=true;},true);
+  ['pointerup','pointercancel','contextmenu','dragend'].forEach(n=>document.addEventListener(n,up,true));
+  window.addEventListener('blur',up);
+}
+function whenReleased(fn,ms){setTimeout(()=>{if(pressed) afterPress.push(fn);else fn();},ms);}
 function setupFormatting(){
+  setupPress();
   let target=null;
   const bar=el('div',{class:'fmtbar',role:'toolbar','aria-label':'Formatting',hidden:true});
   bar.append(...fmtButtons(()=>target));
@@ -5500,13 +5512,13 @@ function setupFormatting(){
   });
   /* wait until the tap that moved focus has landed, so buttons below don't jump out from under it */
   document.addEventListener('focusout',()=>{
-    setTimeout(()=>{
+    whenReleased(()=>{
       const a=document.activeElement;
       if(a!==target&&!bar.contains(a)) bar.hidden=true;
     },350);
   });
   document.addEventListener('input',e=>{const t=e.target;if(t&&t.tagName==='TEXTAREA'&&t.classList.contains('fmt')) autoGrow(t);});
-  document.addEventListener('focusout',e=>{const t=e.target;if(t&&t.tagName==='TEXTAREA'&&t.classList.contains('fmt')) setTimeout(()=>autoGrow(t,true),400);});
+  document.addEventListener('focusout',e=>{const t=e.target;if(t&&t.tagName==='TEXTAREA'&&t.classList.contains('fmt')) whenReleased(()=>{if(t!==document.activeElement) autoGrow(t,true);},400);});
   let rw=window.innerWidth;
   window.addEventListener('resize',()=>{if(window.innerWidth===rw) return;rw=window.innerWidth;document.querySelectorAll('textarea.fmt').forEach(t=>autoGrow(t,t!==document.activeElement));});
   /* Enter continues a list; Enter on an empty item ends it */
@@ -5966,7 +5978,7 @@ window.SLAPP={el:el,svg:svg,ICON_LEFT:ICON_LEFT,ICON_RIGHT:ICON_RIGHT,$:$,todayK
 };
 
 (async function connect(){
-  const slow=setTimeout(()=>{if(!S.fresh) setStatus('Still loading your entries...');},10000);
+  const slow=setTimeout(()=>{if(!S.fresh) setStatus('Still loading your entries... If this does not change, close the app fully and open it again.');},10000);
   let conn=null;
   try{conn=await window.DSL.connect();}catch(e){}
   S.connecting=false;

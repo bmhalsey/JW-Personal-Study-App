@@ -15,7 +15,7 @@ const G={
   view:{mode:'list',gid:null,date:todayKey()},
   form:null,msg:'',msgAt:'',msgErr:false,msgBy:0,busy:false,doing:'',invite:null,replyOpen:null,replyDraft:{},personOpen:null,shareOpen:false,
   sent:{},progressSent:{},loaded:false,
-  deny:{},loadErr:'',unsubs:[],opening:null,trying:null,gone:{},notes:{},shareErr:{},renameDraft:{},postsIn:{},nameDraft:null,rulesText:'',
+  deny:{},loadErr:'',unsubs:[],opening:null,trying:null,gone:{},notes:{},shareErr:{},renameDraft:{},postsIn:{},tidied:{},meSure:false,newName:false,nameDraft:null,rulesText:'',
   wait:{slow:6000,stop:30000}
 };
 const DAYS_BACK=21;
@@ -212,6 +212,9 @@ function listenAll(){
     if(!s.metadata.fromCache) allowed('people');
     if(!s.metadata.hasPendingWrites) meSaved=JSON.parse(JSON.stringify(G.me));
     if(!s.metadata.hasPendingWrites){syncProgress();}
+    /* only choices the server has confirmed may take comments out: a saved copy can be out of date */
+    G.meSure=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;
+    Object.keys(G.groups).forEach(gid=>tidyShares(gid));
     if(!G.notifyReady){G.notifyReady=true;setupNotify();}
     if(G.me.testResult&&testAt&&G.me.testResult.at>testAt&&A.tab()==='settings'){const b=$('notifySection');if(b) b.replaceWith(notifySection());}
     if(first&&G.meLoaded) Object.keys(G.groups).forEach(gid=>shareToday(gid));
@@ -250,7 +253,7 @@ function watchGroup(gid){
     G.subs[gid][i]=q.onSnapshot({includeMetadataChanges:key==='posts'},snap=>{
       const m={};snap.docs.forEach(d=>{m[d.id]=Object.assign({id:d.id},d.data());});
       G[key][gid]=m;
-      if(key==='posts'&&!snap.metadata.fromCache&&!G.postsIn[gid]){G.postsIn[gid]=true;shareToday(gid);}
+      if(key==='posts'&&!snap.metadata.fromCache&&!G.postsIn[gid]){G.postsIn[gid]=true;shareToday(gid);if(G.newName) renameShares(gid);tidyShares(gid);}
       render();badge();
     },()=>{setTimeout(()=>{if(G.subs[gid]&&G.groups[gid]&&tries<20) listen(key,q,i,tries+1);},1500*Math.min(1+tries,6));});
   };
@@ -261,7 +264,7 @@ function watchGroup(gid){
 }
 function stopGroup(gid){
   (G.subs[gid]||[]).forEach(u=>{try{u();}catch(e){}});
-  delete G.subs[gid];delete G.members[gid];delete G.posts[gid];delete G.replies[gid];delete G.postsIn[gid];
+  delete G.subs[gid];delete G.members[gid];delete G.posts[gid];delete G.replies[gid];delete G.postsIn[gid];delete G.tidied[gid];
 }
 function refreshToday(){const b=$('dtShare');if(b) paintShare(b,b.dataset.date||todayKey());}
 
@@ -460,21 +463,25 @@ function progressChanged(){
   progTimer=setTimeout(syncProgress,2000);
 }
 /* daily text comment (and, if chosen, the Bible reading line) for one day, in each group */
-function syncShares(k,only){   /* only: {add: group id} adds what that group does not have yet, and changes nothing else */
+/* only: {add: group id} adds what that group does not have yet, and changes nothing else;
+   {gid} one group; {kind} only 'dt' or 'bible'; {have: true} only what is already in the group */
+function syncShares(k,only){
   if(!G.cloud||!G.meLoaded||!myName()) return;
   if(recentDays(8).indexOf(k)<0) return;
   const day=A.day(k),sh=share();
   const t=day&&day.text,b=day&&day.bible;
-  const add=(only&&only.add)||'';
+  const o=only||{},add=o.add||'',one=add||o.gid;
   sortedGroups().forEach(g=>{
-    if(add&&g.id!==add) return;
+    if(one&&g.id!==one) return;
     const on=groupOn(g.id)&&!dayPrivate(k);
     const want=[
       {id:k+'_'+G.uid,kind:'dt',text:on&&sh.comments?nz(t&&t.note):'',ref:t?nz(t.ref):''},
       {id:k+'_'+G.uid+'_b',kind:'bible',text:on&&sh.bible?nz(b&&b.line):'',ref:b?nz(b.ref):''}];
     want.forEach(w=>{
       const have=(G.posts[g.id]||{})[w.id],key=g.id+'/'+w.id;
+      if(o.kind&&w.kind!==o.kind) return;
       if(add&&(have||!w.text)) return;
+      if(o.have&&!have&&!G.sent[key]) return;
       const sig=w.text?w.text+'|'+w.ref+'|'+myName():'';
       if(G.sent[key]===sig) return;
       if(!w.text&&!have&&G.sent[key]===undefined) return;
@@ -506,7 +513,42 @@ function shareProblem(gid,k,goneOnly){
   }
   return '';
 }
-function resyncAll(){recentDays(8).forEach(k=>syncShares(k));syncProgress();}
+/* one sharing choice changed: the last days follow it, and nothing else is shared along with it */
+function resync(only){recentDays(8).forEach(k=>syncShares(k,only));}
+/* your new name on what is already in the groups; comments that are not there stay yours */
+function renameShares(gid){resync({have:true,gid:gid});}
+function newName(){G.newName=true;renameShares();syncProgress();}
+/* takes out everything of yours that your choices no longer allow in this group, however old, and
+   also what was left because a choice changed while the group was still loading or you were offline */
+async function tidyShares(gid){
+  if(!G.cloud||!G.meSure||!G.postsIn[gid]||!G.groups[gid]) return;
+  const off=p=>{const sh=share();return !groupOn(gid)||!(p.kind==='bible'?sh.bible:sh.comments)||dayPrivate(p.date);};
+  const kinds=['dt','bible'].filter(kind=>off({kind:kind})),sig=JSON.stringify([kinds,G.me.privateDays||{}]);
+  if(G.tidied[gid]===sig) return;
+  G.tidied[gid]=sig;
+  const posts=groupRef(gid).collection('posts');
+  const left=async()=>{
+    const found={};
+    Object.values(G.posts[gid]||{}).forEach(p=>{if(p.uid===G.uid) found[p.id]=p;});
+    for(const kind of kinds) (await posts.where('uid','==',G.uid).where('kind','==',kind).get({source:'server'})).docs.forEach(d=>{found[d.id]=Object.assign({id:d.id},d.data());});
+    /* asked again now: you may have turned it back on while the answer was on its way */
+    return Object.values(found).filter(off);
+  };
+  try{
+    const out=await left();
+    let bad=null;
+    await Promise.all(out.map(p=>{
+      G.sent[gid+'/'+p.id]='';
+      return posts.doc(p.id).delete().catch(e=>{delete G.sent[gid+'/'+p.id];bad=e;});
+    }));
+    /* refused also means "already gone" (taken out on another device), so look before saying anything */
+    if(bad&&(await left()).length) throw bad;
+  }catch(e){
+    if(G.tidied[gid]===sig) delete G.tidied[gid];   /* tried again when the server next answers */
+    console.warn('Could not take out older comments',codeOf(e));
+    if(refused(e)&&G.groups[gid]) note('shareNote',explain(e,{not:'Some of your comments could not be taken out of '+G.groups[gid].name+'.'}),true);
+  }
+}
 function progressDoc(){
   const sh=share(),t=todayKey(),y=keyOf(addDays(new Date(),-1));
   const doneOn=(key)=>{const a=A.day(t),b=A.day(y);return a&&a[key]&&a[key].done?t:(b&&b[key]&&b[key].done?y:'');};
@@ -813,7 +855,7 @@ function feedView(gid){
   posts.forEach(p=>kids.push(postEl(gid,p)));
   const mine=A.day(k),bad=shareProblem(gid,k);
   if(bad) kids.push(el('div',{class:'gcard'},el('p',{class:'gmsg err',text:bad}),
-    el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>{say('');syncShares(k);render();}},'Try again'))));
+    el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>{say('');syncShares(k,{gid:gid});render();}},'Try again'))));
   else if(k>=keyOf(addDays(new Date(),-7))&&!posts.some(p=>p.uid===G.uid&&p.kind==='dt')){
     const why=!share().comments?'Your daily text comments are private.':dayPrivate(k)?'You kept this day private.':!groupOn(gid)?'You are not sharing with this group.':(mine&&nz(mine.text.note))?(G.sent[gid+'/'+k+'_'+G.uid]?'Sharing your comment...':G.postsIn[gid]?'Your comment for this day has not been shared with this group.':'Loading...'):'';
     const offer=why.indexOf('Your comment for')===0&&myName();
@@ -947,10 +989,10 @@ function paintShare(box,k){
     groups.forEach(g=>{
       const c=el('input',{type:'checkbox',id:'sh-g-'+g.id});
       c.checked=groupOn(g.id);c.disabled=dayPrivate(k)||!sh.comments;
-      c.onchange=()=>{const all=()=>{resyncAll();refreshToday();};savePeople({groupsOff:{[g.id]:!c.checked}},{note:'dtShareNote',redraw:all});all();};
+      c.onchange=()=>{const all=()=>{resync({gid:g.id});refreshToday();};savePeople({groupsOff:{[g.id]:!c.checked}},{note:'dtShareNote',redraw:all});all();};
       rows.push(el('div',{class:'checkrow'},c,el('label',{for:c.id,text:'Share with '+g.name})));
     });
-    kids.push(el('div',{class:'sharepanel'},rows,noteEl('dtShareNote'),
+    kids.push(el('div',{class:'sharepanel'},rows,el('p',{class:'hint',text:'Turning a group off is for every day. It takes all your comments out of that group.'}),noteEl('dtShareNote'),
       el('button',{type:'button',class:'link',onclick:()=>A.goSettings('shareSection')},'More sharing settings')));
   }else if(line===null&&!bad) kids.push(el('p',{class:'hint shared-note',text:'Shared when you finish typing.'}));
   const ae=document.activeElement,focusId=ae&&box.contains(ae)&&ae.id;
@@ -976,27 +1018,27 @@ function shareSection(){
     G.nameDraft=null;showAgain();
     if(v===myName()){note('nameNote','',false,true);return;}
     savePeople({name:v},{note:'nameNote',not:'Your name was not saved.',kept:true,done:'Saved.',
-      redraw:()=>{G.nameDraft=v;showAgain();resyncAll();}});
-    resyncAll();
+      redraw:()=>{G.nameDraft=v;showAgain();newName();}});
+    newName();
   };
   name.addEventListener('change',saveIt);
   sec.append(A.labeled('Your name in groups',name),noteEl('nameNote'),el('div',{class:'actions'},again));
   /* now: reads the saved value again, to put the switch back if the change was refused */
-  const sw=(id,label,sub,now,patch)=>{
+  const sw=(id,label,sub,now,patch,follow)=>{
     const c=el('input',{type:'checkbox',id:id,role:'switch'});c.checked=now();
-    c.onchange=()=>{savePeople(patch(c.checked),{note:'shareNote',redraw:()=>{const x=$(id);if(x) x.checked=now();resyncAll();}});resyncAll();};
+    c.onchange=()=>{savePeople(patch(c.checked),{note:'shareNote',redraw:()=>{const x=$(id);if(x) x.checked=now();follow();}});follow();};
     return el('div',{class:'checkrow'},c,el('label',{for:id},label,el('small',{class:'chsub',text:sub})));
   };
   sec.append(el('p',{class:'boxlabel',text:'What you share'}),
-    sw('s-sh-comments','Daily text comments','Shared by default',()=>share().comments,v=>({share:{comments:v}})),
-    sw('s-sh-progress','My progress','Streak, done today, reading path',()=>share().progress,v=>({share:{progress:v}})),
-    sw('s-sh-bible','Bible reading notes','The one-line summary of what you read. Off unless you turn it on.',()=>share().bible,v=>({share:{bible:v}})));
+    sw('s-sh-comments','Daily text comments','Shared by default',()=>share().comments,v=>({share:{comments:v}}),()=>resync({kind:'dt'})),
+    sw('s-sh-progress','My progress','Streak, done today, reading path',()=>share().progress,v=>({share:{progress:v}}),syncProgress),
+    sw('s-sh-bible','Bible reading notes','The one-line summary of what you read. Off unless you turn it on.',()=>share().bible,v=>({share:{bible:v}}),()=>resync({kind:'bible'})));
   const groups=sortedGroups();
   if(groups.length){
     sec.append(el('p',{class:'boxlabel',text:'Share with'}));
-    groups.forEach(g=>sec.append(sw('s-sh-g-'+g.id,g.name,(g.members||[]).length+' people',()=>groupOn(g.id),v=>({groupsOff:{[g.id]:!v}}))));
+    groups.forEach(g=>sec.append(sw('s-sh-g-'+g.id,g.name,(g.members||[]).length+' people',()=>groupOn(g.id),v=>({groupsOff:{[g.id]:!v}}),()=>resync({gid:g.id}))));
   }
-  sec.append(noteEl('shareNote'),el('p',{class:'hint',text:'Never shared: personal study, prayer list, questions, ministry and meeting notes, and the Notebook.'}),
+  sec.append(noteEl('shareNote'),el('p',{class:'hint',text:'Turning a choice off also takes out what you already shared. Turning it on again shares the last 8 days.'}),el('p',{class:'hint',text:'Never shared: personal study, prayer list, questions, ministry and meeting notes, and the Notebook.'}),
     el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>A.setTab('groups')},groups.length?'Open Groups':'Start or join a group')));
   return sec;
 }

@@ -143,6 +143,22 @@ class ProgressAndBooks(unittest.TestCase):
         expect(self.page.locator('#shelf [role=status]')).to_contain_text('not an EPUB')
         expect(self.button('Choose EPUB file')).to_be_enabled()
 
+    def test_a_slow_press_still_lands_on_the_button(self):
+        """leaving a text box hides its formatting bar; the button must not move away while it is held"""
+        self.add_by_hand()
+        self.button('Chapter 2').click()
+        box = self.page.locator('#shelf').get_by_label('Question to look into next', exact=True)
+        box.fill('Who needs kindness?')
+        expect(self.page.locator('.fmtbar')).to_be_visible()
+        save = self.button('Save to Questions')
+        save.scroll_into_view_if_needed()
+        save.hover()
+        self.page.mouse.down()
+        self.page.wait_for_timeout(1000)
+        self.page.mouse.up()
+        expect(self.button('Saved to Questions')).to_be_disabled()
+        expect(self.page.locator('.fmtbar')).to_be_hidden()
+
     def test_book_notes_progress_search_quiz_and_backup(self):
         self.add_by_hand()
         self.button('Chapter 2').click()
