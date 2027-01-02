@@ -13,8 +13,10 @@ const G={
   started:false,cloud:null,uid:'',me:{},meLoaded:false,
   groups:{},members:{},posts:{},replies:{},subs:{},
   view:{mode:'list',gid:null,date:todayKey()},
-  form:null,msg:'',busy:false,invite:null,replyOpen:null,replyDraft:{},personOpen:null,shareOpen:false,
-  sent:{},progressSent:{},loaded:false
+  form:null,msg:'',msgAt:'',msgErr:false,msgBy:0,busy:false,doing:'',invite:null,replyOpen:null,replyDraft:{},personOpen:null,shareOpen:false,
+  sent:{},progressSent:{},loaded:false,
+  deny:{},loadErr:'',unsubs:[],opening:null,trying:null,gone:{},notes:{},shareErr:{},renameDraft:{},postsIn:{},nameDraft:null,rulesText:'',
+  wait:{slow:6000,stop:30000}
 };
 const DAYS_BACK=21;
 const COLORS=['#1D6B68','#8F5609','#3D5A80','#6B4E9B','#A23E48','#4C7A34','#7A5C2E','#2E6F95'];
@@ -45,12 +47,136 @@ function fmtTime(ms){try{return new Date(ms).toLocaleTimeString([],{hour:'numeri
 function fmtLong(k){return parseKey(k).toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});}
 function sortedGroups(){return Object.values(G.groups).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));}
 function recentDays(n){const out=[];for(let i=0;i<n;i++) out.push(keyOf(addDays(new Date(),-i)));return out;}
-function say(m){G.msg=m||'';render();}
-function fail(e,what){
-  const c=String((e&&e.code)||'');
-  say(c.indexOf('permission')>=0?what+' was not allowed. If this keeps happening, the group may have changed. Try again.'
-    :c.indexOf('unavailable')>=0?'Could not reach the server. Check your connection and try again.'
-    :what+' did not work. '+((e&&e.message)||''));
+
+/* ---------- saving, and saying plainly how it went ---------- */
+/* Nothing a button does here may end in silence. Two helpers cover every one of them:
+   attempt() waits for the server to say yes, for things that change who is in what (start, join,
+   leave, rename...). It never leaves a half-done change waiting on the device.
+   queued() shows the change at once and lets it go out later, for small things such as a heart or
+   a reply. Both say so when the save is refused, when there is no connection, and when it is slow. */
+const offline=()=>navigator.onLine===false;
+const codeOf=e=>String((e&&e.code)||'');
+const refused=e=>codeOf(e).indexOf('permission')>=0;
+/* The app's published rules always let you read your own name and your own groups. Being refused
+   those means the database still has older rules, from before there were groups. */
+const rulesOff=()=>!!(G.deny.people||G.deny.groups||G.deny.codes);
+/* signing out in another tab also gets you refused, but that is not about the rules */
+function signedOut(){try{return !G.cloud.firebase.auth().currentUser;}catch(e){return false;}}
+const oldRules=e=>refused(e)&&!signedOut();
+function explain(e,o){
+  const c=codeOf(e),kept=o.kept?' What you typed is still here.':'';
+  if(e&&e.say) return e.say;
+  if(c==='no-answer'&&o.check) return o.not+' The server is not answering. Try again in a minute.';
+  if(c==='no-answer') return "The server hasn't answered yet, so this may still go through. "+(o.maybe||'Wait a minute and check before you try again.')+kept;
+  if(o.doing&&!o.check&&/unavailable|deadline|network/.test(c)) return "The app couldn't reach its server, so it isn't sure this was saved. Check your internet connection and try again."+kept;
+  const why=refused(e)&&signedOut()?'You need to sign in again, under Settings.'
+    :refused(e)?(rulesOff()?"The app's database refused it, because Groups still need one setup step. The top of the Groups page explains it.":"The app's server refused it. "+(o.hint||'If this keeps happening, tell the person who looks after the app.'))
+    :c==='offline'?"You're offline. Connect to the internet and try again."
+    :/unavailable|deadline|network/.test(c)?"The app couldn't reach its server. Check your internet connection and try again."
+    :c.indexOf('unauthenticated')>=0?'You need to sign in again, under Settings.'
+    :c.indexOf('exhausted')>=0?'The app has reached its limit for today. Try again tomorrow.'
+    :c.indexOf('not-found')>=0?'It may have been deleted by someone else.'
+    :'Something went wrong'+(c?' ('+c+')':'')+'. Try again in a moment.';
+  return o.not+' '+why+kept;
+}
+const SLOW='This is taking longer than usual. Your connection may be slow. Still trying...';
+/* at: where on the page the message goes, next to the button it is about */
+function say(m,at,err,by){
+  G.msg=m||'';G.msgAt=at||'';G.msgErr=!!err;G.msgBy=by||0;
+  announce(G.msg);
+  if(G.msg&&err&&A.tab()!=='groups') A.setStatus(G.msg,'err');
+  render();
+  const n=G.msg&&A.tab()==='groups'&&document.querySelector('#view-groups .gnow');
+  if(n) n.scrollIntoView({block:'nearest'});
+}
+/* the page is redrawn with each message, so screen readers listen to this line instead */
+function announce(m){
+  let n=$('slgLive');
+  if(!n){n=el('p',{class:'sr',id:'slgLive',role:'status'});document.body.append(n);}
+  n.textContent='';
+  if(m) setTimeout(()=>{n.textContent=m;},50);
+}
+/* messages in Settings and on Today, where the line stays on the page */
+function note(id,text,err,done){
+  G.notes[id]=done?null:{text:text,err:!!err};
+  const n=$(id),seen=n&&n.offsetParent!==null;
+  if(n){n.textContent=text;n.classList.toggle('err',!!err);}
+  if(seen&&err) n.scrollIntoView({block:'nearest'});
+  if(!seen&&err) A.setStatus(text,'err');
+}
+function noteEl(id){const t=G.notes[id];return el('p',{class:'hint gnote'+(t&&t.err?' err':''),id:id,role:'status',text:t?t.text:''});}
+/* waits for an answer, but not for ever */
+function limit(p,onSlow){
+  let a,b;
+  const stop=new Promise((_,no)=>{a=setTimeout(()=>{if(onSlow) onSlow();},G.wait.slow);b=setTimeout(()=>no({code:'no-answer'}),G.wait.stop);});
+  const end=()=>{clearTimeout(a);clearTimeout(b);};
+  p.then(end,end);
+  return Promise.race([p,stop]).finally(end);
+}
+let tries=0,running=0;
+/* news about something you have moved on from: shown, but without scrolling you to it */
+function sayQuietly(m){G.msg=m;G.msgAt='';G.msgErr=false;G.msgBy=0;announce(m);render();}
+/* where you are on the page, to tell whether you have gone on to something else since */
+const spot=()=>[A.tab(),G.view.mode,G.view.gid,G.form];
+const unmoved=was=>spot().every((x,i)=>x===was[i]);
+/* moving around clears an old message, but never the one about a save that is still running */
+function clearMsg(){if(!G.busy){G.msg='';G.msgBy=0;}}
+/* o: at, doing, not, kept, hint, maybe (the words); run (the save);
+   then (always, once it is saved), go (where to go next, if you are still where you were), said;
+   landed: asks the server whether it was saved after all. On a weak signal the save can arrive and
+   only its answer get lost; it is then tried again and refused, because it has already been done. */
+async function attempt(o){
+  if(G.busy){stillBusy(o.at);return;}
+  if(offline()){say(explain({code:'offline'},o),o.at,true);return;}
+  const n=++tries,was=spot();
+  let over=false;
+  running=n;G.busy=true;G.doing=o.doing;
+  if(o.waits) G.trying=o;
+  say(o.doing,o.at,false,n);
+  const finish=o.finish=v=>{
+    if(over) return;
+    over=true;
+    if(o.waits&&G.trying&&G.trying!==o) return;
+    if(G.trying===o) G.trying=null;
+    const here=unmoved(was);
+    if(o.then) o.then(v);
+    if(here&&o.go) o.go(v);
+    else if(here) say(o.said,o.at);
+    else if(!G.msg||G.msgBy===n) sayQuietly(o.said);
+  };
+  const landed=async e=>{
+    if(!o.landed||(e&&e.say)) return false;
+    try{return !!(await limit(o.landed()));}catch(x){return false;}
+  };
+  const p=(async()=>o.run())();
+  let v,err=null;
+  try{v=await limit(p,()=>say(SLOW,o.at,false,n));}catch(e){err=e||{};}
+  const late=codeOf(err)==='no-answer';
+  if(err&&!late&&await landed(err)){err=null;v=o.gid;}
+  G.busy=false;
+  if(!err){finish(v);return;}
+  say(explain(err,o),o.at,true,n);
+  if(late) p.then(finish,async e=>{
+    if(await landed(e)) finish(o.gid);
+    else if(!over&&G.msgBy===n&&!G.busy&&unmoved(was)) say(explain(e,o),o.at,true);
+  });
+}
+/* a button tapped while another save is still running says so, instead of doing nothing */
+function stillBusy(at){if(!G.msg||G.msgAt!==at) say(G.doing+' Please wait for that to finish, then try again.',at,false,running);}
+function queued(o){
+  const n=++tries;
+  let told=false;
+  const tell=(m,err,done)=>{if(o.tell) o.tell(m,err,done);else if(m||G.msgBy===n) say(m,o.at,err,n);};
+  const wait=()=>{
+    const off=offline(),m=off?"You're offline. "+o.later+" when you're connected again."+(G.cloud.persist?'':' Keep the app open until then.')
+      :"This is taking longer than usual. It keeps trying by itself, so there's no need to tap again.";
+    if(told!==m){told=m;tell(m);}
+  };
+  const slow=setTimeout(wait,G.wait.slow);
+  const p=(async()=>o.run())();
+  if(offline()) wait();
+  return p.then(()=>{clearTimeout(slow);if(o.ok) o.ok();if(told||o.done) tell(o.done||'',false,true);},
+    e=>{clearTimeout(slow);if(o.undo) o.undo();tell(explain(e,o),true);});
 }
 
 /* ---------- start, and listening for changes ---------- */
@@ -63,29 +189,55 @@ function start(){
   if(!G.cloud){badge();if(A.tab()==='groups') render();return;}
   G.uid=G.cloud.uid;
   /* groups must never get in the way of the rest of the app */
-  try{listenAll();}catch(e){G.loaded=true;G.meLoaded=true;G.msg='Groups could not start on this device.';console.warn('Groups could not start',e);}
+  try{listenAll();}catch(e){G.loaded=true;G.meLoaded=true;G.loadErr='Groups could not start on this device.';console.warn('Groups could not start',e);}
   if(G.invite&&A.tab()!=='groups') A.setTab('groups');
 }
+const peopleRef=()=>fs().doc('people/'+G.uid);
+/* the database has answered: if it was refusing Groups before, drop those messages and go on */
+function allowed(...keys){
+  const was=rulesOff();
+  keys.forEach(k=>{G.deny[k]=false;});
+  if(!was||rulesOff()) return;
+  if(G.msgErr) G.msg='';
+  if(G.invite&&G.invite.state==='error') G.invite.state='';
+}
 function listenAll(){
-  fs().doc('people/'+G.uid).onSnapshot(s=>{
-    G.me=(s.exists&&s.data())||{};G.meLoaded=true;
+  G.unsubs.forEach(u=>{try{u();}catch(e){}});
+  /* hearing about metadata too: otherwise a server answer that matches the saved copy goes unheard */
+  G.unsubs=[peopleRef().onSnapshot({includeMetadataChanges:true},s=>{
+    G.me=(s.exists&&s.data())||{};
+    /* nothing saved here and no answer yet: what you chose to share is not known, so share nothing */
+    const first=!G.meLoaded;
+    if(s.exists||!s.metadata.fromCache) G.meLoaded=true;
+    if(!s.metadata.fromCache) allowed('people');
+    if(!s.metadata.hasPendingWrites) meSaved=JSON.parse(JSON.stringify(G.me));
     if(!s.metadata.hasPendingWrites){syncProgress();}
     if(!G.notifyReady){G.notifyReady=true;setupNotify();}
     if(G.me.testResult&&testAt&&G.me.testResult.at>testAt&&A.tab()==='settings'){const b=$('notifySection');if(b) b.replaceWith(notifySection());}
+    if(first&&G.meLoaded) Object.keys(G.groups).forEach(gid=>shareToday(gid));
     refreshToday();render();
-  },()=>{G.meLoaded=true;});
+  },e=>{G.meLoaded=true;G.deny.people=oldRules(e);render();}),
   fs().collection('groups').where('members','array-contains',G.uid).onSnapshot({includeMetadataChanges:true},snap=>{
     const next={};
-    snap.docs.forEach(d=>{next[d.id]=Object.assign({id:d.id},d.data());});
+    /* a group you have just left is off the list at once, even if this answer is a moment behind */
+    if(!snap.metadata.fromCache) Object.keys(G.gone).forEach(id=>{if(!snap.docs.some(d=>d.id===id)) delete G.gone[id];});
+    snap.docs.forEach(d=>{if(!G.gone[d.id]) next[d.id]=Object.assign({id:d.id},d.data());});
     Object.keys(G.subs).forEach(gid=>{if(!next[gid]) stopGroup(gid);});
     /* wait until a group you just started has reached the server before listening inside it */
     Object.keys(next).forEach(gid=>{if(!G.subs[gid]&&!snap.docs.find(d=>d.id===gid).metadata.hasPendingWrites) watchGroup(gid);});
     const weeklyBefore=JSON.stringify(Object.values(G.groups).map(g=>g.weekly||null));
-    G.groups=next;G.loaded=true;
+    G.groups=next;G.loaded=true;G.loadErr='';G.fromCache=!!snap.metadata.fromCache;
+    if(!G.fromCache) allowed('groups','codes');
     if(G.view.gid&&!G.groups[G.view.gid]) G.view={mode:'list',gid:null,date:todayKey()};
     if(JSON.stringify(Object.values(G.groups).map(g=>g.weekly||null))!==weeklyBefore) A.refreshPlan();
-    syncProgress();refreshToday();render();badge();tryPendingOpen();
-  },e=>{G.loaded=true;G.msg='Could not load your groups. '+((e&&e.message)||'');render();});
+    syncProgress();refreshToday();
+    if(G.trying&&!G.busy&&G.groups[G.trying.gid]) G.trying.finish(G.trying.gid);
+    else if(G.opening&&G.groups[G.opening.gid]){
+      if(G.view.mode==='list'&&!G.form) goTo(G.opening.gid,G.opening.mode);
+      else{const name=G.groups[G.opening.gid].name;G.opening=null;sayQuietly(name+' is ready. You will find it on the Groups page.');}
+    }else render();
+    badge();tryPendingOpen();
+  },e=>{G.loaded=true;G.deny.groups=oldRules(e);G.loadErr=G.deny.groups?'':explain(e,{not:'Your groups could not be loaded.'});render();})];
 }
 function watchGroup(gid){
   const since=keyOf(addDays(new Date(),-DAYS_BACK));
@@ -95,9 +247,11 @@ function watchGroup(gid){
   /* a listener can be refused for a moment while a group you just started or joined is still
      saving; try again shortly while you are still in the group */
   const listen=(key,q,i,tries)=>{
-    G.subs[gid][i]=q.onSnapshot(snap=>{
+    G.subs[gid][i]=q.onSnapshot({includeMetadataChanges:key==='posts'},snap=>{
       const m={};snap.docs.forEach(d=>{m[d.id]=Object.assign({id:d.id},d.data());});
-      G[key][gid]=m;render();badge();
+      G[key][gid]=m;
+      if(key==='posts'&&!snap.metadata.fromCache&&!G.postsIn[gid]){G.postsIn[gid]=true;shareToday(gid);}
+      render();badge();
     },()=>{setTimeout(()=>{if(G.subs[gid]&&G.groups[gid]&&tries<20) listen(key,q,i,tries+1);},1500*Math.min(1+tries,6));});
   };
   const on=(key,q)=>listen(key,q,G.subs[gid].length,0);
@@ -107,7 +261,7 @@ function watchGroup(gid){
 }
 function stopGroup(gid){
   (G.subs[gid]||[]).forEach(u=>{try{u();}catch(e){}});
-  delete G.subs[gid];delete G.members[gid];delete G.posts[gid];delete G.replies[gid];
+  delete G.subs[gid];delete G.members[gid];delete G.posts[gid];delete G.replies[gid];delete G.postsIn[gid];
 }
 function refreshToday(){const b=$('dtShare');if(b) paintShare(b,b.dataset.date||todayKey());}
 
@@ -118,115 +272,176 @@ function pickUpInvite(){
     if(c.length===8){lsSet('sl.invite',c);u.searchParams.delete('join');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash);}
   }catch(e){}
   const c=lsGet('sl.invite','');
-  G.invite=c?{code:c,name:'',gid:'',checked:false}:null;
+  G.invite=c?{code:c,name:'',gid:'',typed:'',state:''}:null;
   if(G.invite&&!G.cloud) A.setTab('groups');
 }
+/* inv.state: '' not looked up yet, looking, ok, bad (no such code), error (could not find out) */
 async function lookUpInvite(){
   const inv=G.invite;
-  if(!inv||inv.checked||!G.cloud) return;
-  inv.checked=true;
+  if(!inv||inv.state||!G.cloud) return;
+  inv.state='looking';inv.say='Checking your invite...';
   try{
-    const s=await fs().collection('codes').doc(inv.code).get();
-    if(!s.exists){inv.bad=true;}
-    else{inv.gid=s.data().gid;inv.name=s.data().name||'a group';if(G.groups[inv.gid]){clearInvite();openFeed(inv.gid);return;}}
-  }catch(e){inv.bad=true;}
+    if(offline()) throw {code:'offline'};
+    const s=await limit(readCode(inv.code),()=>{inv.say=SLOW;announce(SLOW);render();});
+    if(!s.exists) inv.state='bad';
+    else{
+      inv.gid=s.data().gid;inv.name=s.data().name||'a group';inv.state='ok';
+      if(G.groups[inv.gid]){if(G.invite===inv) clearInvite();openFeed(inv.gid);return;}
+    }
+  }catch(e){inv.state='error';inv.say=explain(e,{not:'Your invite could not be checked.',check:true});}
+  if(inv.state==='error') announce(inv.say);
   render();
 }
+/* anyone signed in may look up a code they were given, so a refusal means older rules */
+async function readCode(code){
+  try{return await fs().collection('codes').doc(code).get({source:'server'});}
+  catch(e){if(oldRules(e)) G.deny.codes=true;throw e;}
+}
+window.addEventListener('online',()=>{const i=G.invite;if(i&&i.state==='error'){i.state='';render();lookUpInvite();}});
 function clearInvite(){G.invite=null;lsSet('sl.invite','');}
 
 /* ---------- create, join, leave ---------- */
-async function saveName(name){
-  name=cut(name,40);
-  if(!name) return false;
-  if(name!==myName()){G.me.name=name;await fs().doc('people/'+G.uid).set({name:name},{merge:true});}
-  return true;
+const nameLine='Add your name first, so people know who you are.';
+/* your name goes out together with the group, so either both are saved or neither is */
+function putName(t,name){if(name!==myName()) t.set(peopleRef(),{name:name},{merge:true});}
+const groupRef=gid=>fs().collection('groups').doc(gid),codeRef=c=>fs().collection('codes').doc(c);
+/* is this account in the group, as far as the server knows right now? Throws if it cannot tell.
+   You can always read your own name, so if only the group is refused, you are not in it. */
+async function inGroup(gid){
+  try{const s=await groupRef(gid).get({source:'server'});return s.exists&&(s.data().members||[]).indexOf(G.uid)>=0;}
+  catch(e){if(!refused(e)) throw e;await peopleRef().get({source:'server'});return false;}
 }
-async function createGroup(gname,name){
-  gname=cut(gname,60);
-  if(!gname){say('Give the group a name first.');return;}
-  if(!(await saveName(name))){say('Add your name first, so people know who you are.');return;}
-  G.busy=true;say('Starting the group...');
-  try{
-    const ref=fs().collection('groups').doc(),code=newCode(),b=fs().batch();
-    b.set(ref,{name:gname,owner:G.uid,members:[G.uid],code:code,createdAt:Date.now()});
-    b.set(fs().collection('codes').doc(code),{gid:ref.id,name:gname});
-    await b.commit();
-    await writeMember(ref.id,true);
-    G.form=null;G.busy=false;G.msg='';
-    G.view={mode:'manage',gid:ref.id,date:todayKey()};
-    render();
-  }catch(e){G.busy=false;fail(e,'Starting the group');}
+/* opens a group, or waits a moment for a group you just started or joined to arrive */
+function goTo(gid,mode){
+  if(!G.groups[gid]){G.opening={gid:gid,mode:mode};say('Done. Opening the group...');if(G.loadErr||rulesOff()) listenAll();
+    const wait=G.opening;
+    setTimeout(()=>{if(G.opening===wait&&!G.groups[gid]) say('The group is ready, but the app is having trouble loading it. It will show here as soon as it connects again.');},G.wait.slow);
+    return;}
+  if(mode==='feed'&&A.tab()==='groups'){openFeed(gid);return;}
+  G.opening=null;G.view={mode:mode,gid:gid,date:todayKey()};say('');badge();
+  if(A.tab()==='groups') window.scrollTo(0,0);
 }
-async function findCode(code){
+function createGroup(f){
+  const gname=cut(f.gname,60),name=cut(f.name||myName(),40);
+  if(!gname){say('Give the group a name first.','create',true);return;}
+  if(!name){say(nameLine,'create',true);return;}
+  /* the same ids on every try, so trying again after a slow answer can never make two groups */
+  if(!f.gid){f.gid=fs().collection('groups').doc().id;f.gcode=newCode();f.at=Date.now();}
+  const then=()=>{G.me.name=name;if(G.form===f) G.form=null;writeMember(f.gid,true);},go=()=>goTo(f.gid,'manage');
+  if(G.groups[f.gid]){then();go();return;}
+  attempt({at:'create',doing:'Starting the group...',not:'The group was not started.',kept:true,maybe:'If the group does not appear here in a minute, tap Start the group again.',
+    waits:true,gid:f.gid,then:then,go:go,said:gname+' is ready. You will find it on the Groups page.',landed:()=>inGroup(f.gid),
+    run:()=>fs().runTransaction(async t=>{
+      putName(t,name);
+      t.set(groupRef(f.gid),{name:gname,owner:G.uid,members:[G.uid],code:f.gcode,createdAt:f.at});
+      t.set(codeRef(f.gcode),{gid:f.gid,name:gname});
+    })});
+}
+/* joining with a typed code, or from an invite link */
+function joinGroup(code,typed,at,title){
   code=cleanCode(code);
-  if(code.length!==8){say('A group code has 8 letters and numbers, like K7MQ-4RXA.');return null;}
-  try{
-    const s=await fs().collection('codes').doc(code).get();
-    if(!s.exists){say("That code didn't work. Check it, or ask for a new one.");return null;}
-    return {code:code,gid:s.data().gid,name:s.data().name||'the group'};
-  }catch(e){fail(e,'Looking up the code');return null;}
+  const name=cut(typed||myName(),40);
+  if(code.length!==8){say('A group code has 8 letters and numbers, like K7MQ-4RXA.',at,true);return;}
+  if(!name){say(nameLine,at,true);return;}
+  const form=G.form,o={at:at,doing:'Joining '+(title||'the group')+'...',not:'You have not joined the group.',kept:true,
+    waits:true,said:'You have joined '+(title||'the group')+'. You will find it on the Groups page.',
+    landed:()=>o.gid?inGroup(o.gid):false,
+    then:gid=>{
+      G.me.name=name;
+      if(G.invite&&G.invite.code===code) clearInvite();
+      if(at==='join'&&G.form===form) G.form=null;
+      writeMember(gid,true);
+    },
+    go:gid=>goTo(gid,'feed'),
+    hint:'The code may have been changed, or the group may be full. Ask for a new link or code.',
+    maybe:'If the group does not appear here in a minute, try again.',
+    run:async()=>{
+      const s=await readCode(code);
+      if(!s.exists) throw {say:"That code didn't work. Check it, or ask for a new one."};
+      const gid=s.data().gid;
+      delete G.gone[gid];
+      o.gid=gid;
+      if(!G.groups[gid]) await fs().runTransaction(async t=>{putName(t,name);t.update(groupRef(gid),{members:FV().arrayUnion(G.uid),lastJoin:code});});
+      return gid;
+    }};
+  attempt(o);
 }
-async function joinGroup(found,name){
-  if(!(await saveName(name))){say('Add your name first, so people know who you are.');return;}
-  if(G.groups[found.gid]){clearInvite();openFeed(found.gid);return;}
-  G.busy=true;say('Joining '+found.name+'...');
-  try{
-    await fs().collection('groups').doc(found.gid).update({members:FV().arrayUnion(G.uid),lastJoin:found.code});
-    await writeMember(found.gid,true);
-    clearInvite();G.form=null;G.busy=false;G.msg='';
-    openFeed(found.gid);
-  }catch(e){G.busy=false;fail(e,'Joining');}
+/* the group as the server has it right now, for changes that depend on who is in it */
+async function groupNow(t,gid){
+  const s=await t.get(groupRef(gid));
+  if(!s.exists) throw {code:'not-found'};
+  return s.data();
 }
-async function leaveGroup(gid){
+function leaveGroup(gid){
   const g=G.groups[gid];
   if(!g) return;
-  const others=(g.members||[]).filter(u=>u!==G.uid);
-  const owner=g.owner===G.uid;
-  if(!confirm(owner&&!others.length?'You are the only one in '+g.name+'. Leaving deletes the group. Continue?'
+  const alone=g.owner===G.uid&&!(g.members||[]).some(u=>u!==G.uid);
+  if(!confirm(alone?'You are the only one in '+g.name+'. Leaving deletes the group. Continue?'
     :'Leave '+g.name+'? Your comments are removed from it.')) return;
-  try{
-    const base=fs().collection('groups').doc(gid);
-    const mine=Object.values(G.posts[gid]||{}).filter(p=>p.uid===G.uid);
-    await Promise.all(mine.map(p=>base.collection('posts').doc(p.id).delete().catch(()=>{})));
-    const b=fs().batch();
-    b.delete(base.collection('members').doc(G.uid));
-    if(owner&&!others.length){b.delete(fs().collection('codes').doc(g.code));b.delete(base);}
-    else if(owner) b.update(base,{owner:others[0],members:others});
-    else b.update(base,{members:FV().arrayRemove(G.uid)});
-    await b.commit();
-    G.view={mode:'list',gid:null,date:todayKey()};say('');
-  }catch(e){fail(e,'Leaving');}
+  const base=groupRef(gid);
+  let more=[],clean=false;
+  attempt({at:'leave:'+gid,doing:'Leaving '+g.name+'...',not:'You have not left '+g.name+'.',landed:async()=>!(await inGroup(gid)),
+    run:async()=>{
+      /* everything you wrote there, not only the last weeks shown here */
+      const mine=(await base.collection('posts').where('uid','==',G.uid).get({source:'server'})).docs.map(d=>base.collection('posts').doc(d.id));
+      more=mine.slice(400);
+      await fs().runTransaction(async t=>{
+        const now=await groupNow(t,gid),others=(now.members||[]).filter(u=>u!==G.uid),owner=now.owner===G.uid;
+        /* all in one: a refusal never costs you your comments, and leaving never leaves them behind */
+        mine.slice(0,400).forEach(r=>t.delete(r));
+        t.delete(base.collection('members').doc(G.uid));
+        if(owner&&!others.length){t.delete(codeRef(now.code));t.delete(base);}
+        else if(owner) t.update(base,{owner:others[0],members:others});
+        else t.update(base,{members:FV().arrayRemove(G.uid)});
+      });
+      clean=true;
+    },
+    said:'You have left '+g.name+'.',
+    then:()=>{
+      /* already out (removed by someone else, say): your own comments can still be taken back */
+      if(!clean) more=more.concat(Object.values(G.posts[gid]||{}).filter(p=>p.uid===G.uid).map(p=>base.collection('posts').doc(p.id)));
+      more.forEach(r=>r.delete().catch(()=>{}));
+      G.gone[gid]=true;stopGroup(gid);delete G.groups[gid];
+      /* so joining again shares afresh */
+      delete G.progressSent[gid];Object.keys(G.sent).forEach(k=>{if(k.indexOf(gid+'/')===0) delete G.sent[k];});
+      if(G.view.gid===gid) G.view={mode:'list',gid:null,date:todayKey()};
+      refreshToday();badge();
+    }});
 }
-async function removePerson(gid,uid){
-  const g=G.groups[gid],m=(G.members[gid]||{})[uid];
-  if(!g||!confirm('Remove '+((m&&m.name)||'this person')+' from '+g.name+'?')) return;
-  try{
-    const base=fs().collection('groups').doc(gid),b=fs().batch();
-    b.delete(base.collection('members').doc(uid));
-    b.update(base,{members:FV().arrayRemove(uid)});
-    await b.commit();
-  }catch(e){fail(e,'Removing');}
+function removePerson(gid,uid){
+  const g=G.groups[gid],m=(G.members[gid]||{})[uid],who=(m&&m.name)||'this person',Who=who.charAt(0).toUpperCase()+who.slice(1);
+  if(!g||!confirm('Remove '+who+' from '+g.name+'?')) return;
+  attempt({at:'people:'+gid,doing:'Removing '+who+'...',not:Who+' was not removed from '+g.name+'.',said:Who+' was removed from '+g.name+'.',
+    run:()=>fs().runTransaction(async t=>{
+      t.delete(groupRef(gid).collection('members').doc(uid));
+      t.update(groupRef(gid),{members:FV().arrayRemove(uid)});
+    })});
 }
-async function makeNewCode(gid){
+function makeNewCode(gid){
   const g=G.groups[gid];
   if(!g||!confirm('Make a new code? The old code and invite link stop working.')) return;
-  try{
-    const code=newCode(),b=fs().batch();
-    b.delete(fs().collection('codes').doc(g.code));
-    b.update(fs().collection('groups').doc(gid),{code:code});
-    b.set(fs().collection('codes').doc(code),{gid:gid,name:g.name});
-    await b.commit();
-  }catch(e){fail(e,'Making a new code');}
+  const code=newCode();
+  attempt({at:'code:'+gid,doing:'Making a new code...',not:'The code for '+g.name+' was not changed. The old one still works.',said:g.name+' has a new code. The old one no longer works.',maybe:'Check the code here in a minute before you share it.',
+    run:()=>fs().runTransaction(async t=>{
+      const now=await groupNow(t,gid);
+      if(now.code===code) return;   /* saved the first time, only the answer was lost */
+      t.delete(codeRef(now.code));
+      t.update(groupRef(gid),{code:code});
+      t.set(codeRef(code),{gid:gid,name:now.name});
+    })});
 }
-async function renameGroup(gid,name){
-  const g=G.groups[gid];name=cut(name,60);
-  if(!g||!name||name===g.name) return;
-  try{
-    const b=fs().batch();
-    b.update(fs().collection('groups').doc(gid),{name:name});
-    b.update(fs().collection('codes').doc(g.code),{name:name});
-    await b.commit();say('Saved.');
-  }catch(e){fail(e,'Renaming');}
+function renameGroup(gid,typed){
+  const g=G.groups[gid],name=cut(typed,60);
+  if(!g) return;
+  if(!name){say('Type a name for the group first.','rename:'+gid,true);return;}
+  if(name===g.name){delete G.renameDraft[gid];say('That is already the name.','rename:'+gid);return;}
+  attempt({at:'rename:'+gid,doing:'Saving the name...',not:'The name of '+g.name+' was not changed.',kept:true,said:'Saved.',
+    run:()=>fs().runTransaction(async t=>{
+      const now=await groupNow(t,gid);
+      t.update(groupRef(gid),{name:name});
+      t.update(codeRef(now.code),{name:name});
+    }),
+    then:()=>{if(G.groups[gid]) G.groups[gid].name=name;if(cut(G.renameDraft[gid],60)===name) delete G.renameDraft[gid];}});
 }
 
 /* ---------- what you share ---------- */
@@ -236,7 +451,7 @@ function dayChanged(day){
   if(!G.cloud||!day) return;
   dirtyDays.add(day.date);
   clearTimeout(dayTimer);
-  dayTimer=setTimeout(()=>{dirtyDays.forEach(syncShares);dirtyDays.clear();},1500);
+  dayTimer=setTimeout(()=>{dirtyDays.forEach(k=>syncShares(k));dirtyDays.clear();},1500);
   progressChanged();
 }
 function progressChanged(){
@@ -245,30 +460,53 @@ function progressChanged(){
   progTimer=setTimeout(syncProgress,2000);
 }
 /* daily text comment (and, if chosen, the Bible reading line) for one day, in each group */
-function syncShares(k){
+function syncShares(k,only){   /* only: {add: group id} adds what that group does not have yet, and changes nothing else */
   if(!G.cloud||!G.meLoaded||!myName()) return;
   if(recentDays(8).indexOf(k)<0) return;
   const day=A.day(k),sh=share();
   const t=day&&day.text,b=day&&day.bible;
+  const add=(only&&only.add)||'';
   sortedGroups().forEach(g=>{
+    if(add&&g.id!==add) return;
     const on=groupOn(g.id)&&!dayPrivate(k);
     const want=[
       {id:k+'_'+G.uid,kind:'dt',text:on&&sh.comments?nz(t&&t.note):'',ref:t?nz(t.ref):''},
       {id:k+'_'+G.uid+'_b',kind:'bible',text:on&&sh.bible?nz(b&&b.line):'',ref:b?nz(b.ref):''}];
     want.forEach(w=>{
       const have=(G.posts[g.id]||{})[w.id],key=g.id+'/'+w.id;
+      if(add&&(have||!w.text)) return;
       const sig=w.text?w.text+'|'+w.ref+'|'+myName():'';
       if(G.sent[key]===sig) return;
       if(!w.text&&!have&&G.sent[key]===undefined) return;
       if(have&&w.text&&have.text===w.text&&(have.ref||'')===w.ref&&have.name===myName()){G.sent[key]=sig;return;}
-      G.sent[key]=sig;
+      G.sent[key]=sig;delete G.shareErr[key];
       const ref=fs().collection('groups').doc(g.id).collection('posts').doc(w.id);
       (w.text?ref.set({uid:G.uid,name:myName(),date:k,kind:w.kind,text:w.text,ref:w.ref,updatedAt:Date.now()},{merge:true}):ref.delete())
-        .catch(()=>{delete G.sent[key];});
+        .catch(e=>{
+          delete G.sent[key];
+          G.shareErr[key]={day:k,gone:!w.text,say:w.text.length>4000?'Your comment was not shared. It is over 4,000 letters, which is too long for a group.'
+            :explain(e,{not:w.text?'Your comment was not shared.':'Your comment could not be taken out of the group.'})};
+          refreshToday();render();
+        });
     });
   });
 }
-function resyncAll(){recentDays(8).forEach(syncShares);syncProgress();}
+/* when a group opens: today's comment, if it is not there yet (you wrote it before you joined, say).
+   Only ever adds, and never while you are typing (that is shared when you finish). Comments from
+   earlier days wait for you to tap Share it. */
+function shareToday(gid){
+  const ae=document.activeElement,t=$('view-today');
+  if(G.postsIn[gid]&&!dirtyDays.size&&!(t&&ae&&t.contains(ae)&&/^(TEXTAREA|INPUT)$/.test(ae.tagName))) syncShares(todayKey(),{add:gid});
+}
+/* what went wrong sharing one day's comments with a group, if anything did */
+function shareProblem(gid,k,goneOnly){
+  for(const id of [k+'_'+G.uid,k+'_'+G.uid+'_b']){
+    const x=G.shareErr[gid+'/'+id];
+    if(x&&(x.gone?(G.posts[gid]||{})[id]:!goneOnly)) return x.say;
+  }
+  return '';
+}
+function resyncAll(){recentDays(8).forEach(k=>syncShares(k));syncProgress();}
 function progressDoc(){
   const sh=share(),t=todayKey(),y=keyOf(addDays(new Date(),-1));
   const doneOn=(key)=>{const a=A.day(t),b=A.day(y);return a&&a[key]&&a[key].done?t:(b&&b[key]&&b[key].done?y:'');};
@@ -280,6 +518,7 @@ function progressDoc(){
   return o;
 }
 async function writeMember(gid,force){
+  if(!G.meLoaded) return;   /* not known yet whether you share your progress; sent once it is */
   const o=progressDoc(),sig=JSON.stringify(o);
   if(!force&&G.progressSent[gid]===sig) return;
   G.progressSent[gid]=sig;
@@ -290,12 +529,32 @@ function syncProgress(){
   if(!G.cloud||!G.meLoaded||!myName()) return;
   sortedGroups().forEach(g=>writeMember(g.id));
 }
-async function savePeople(patch){
+/* Your name, switches and notification choices. They take effect here at once and go out by
+   themselves; if one is refused it goes back to what the server has, and says so.
+   o: note (where the message goes), not, redraw, kept, done */
+let meSaved={},meNo=0;
+const meLast={};
+function setIn(o,path,v){
+  const last=path.length-1;
+  for(let i=0;i<last;i++) o=(o[path[i]]=Object.assign({},o[path[i]]||{}));
+  if(v===undefined) delete o[path[last]];else o[path[last]]=v;
+}
+const getIn=(o,path)=>path.reduce((a,k)=>a==null?undefined:a[k],o);
+function savePeople(patch,o){
+  const no=++meNo,parts=[];
   Object.keys(patch).forEach(k=>{
-    if(patch[k]&&typeof patch[k]==='object'&&!Array.isArray(patch[k])) G.me[k]=Object.assign({},G.me[k]||{},patch[k]);
-    else G.me[k]=patch[k];
+    const v=patch[k];
+    if(v&&typeof v==='object'&&!Array.isArray(v)) Object.keys(v).forEach(j=>parts.push([[k,j],v[j]]));
+    else parts.push([[k],v]);
   });
-  try{await fs().doc('people/'+G.uid).set(patch,{merge:true});}catch(e){A.setStatus('Could not save that setting. Check your connection.','err');}
+  parts.forEach(([path,v])=>{setIn(G.me,path,v);meLast[path.join('/')]=no;});
+  const last=()=>parts.filter(([path])=>meLast[path.join('/')]===no);
+  return queued({not:o.not||'That choice was not saved.',later:o.kept?'Your name will be saved':'This choice will be saved',kept:o.kept,done:o.done,
+    tell:(m,err,done)=>{if(last().length) note(o.note,m,err,done);},
+    run:()=>{note(o.note,'',false,true);return peopleRef().set(patch,{merge:true});},
+    ok:()=>{parts.forEach(([path,v])=>setIn(meSaved,path,v));if(o.saved) o.saved();},
+    /* a later change to the same thing has its own answer coming */
+    undo:()=>{last().forEach(([path])=>setIn(G.me,path,getIn(meSaved,path)));if(o.redraw) o.redraw();}});
 }
 /* the week's Meeting Workbook reading, shared so one person enters it for everyone */
 function weekly(wk){
@@ -316,27 +575,30 @@ function shareWeekly(wk,text){
 }
 
 /* ---------- hearts and replies ---------- */
-async function toggleHeart(gid,p){
+const postRef=(gid,p)=>groupRef(gid).collection('posts').doc(p.id);
+const notInGroup='You may no longer be in this group, or the comment may be gone.';
+function toggleHeart(gid,p){
   const on=(p.hearts||[]).indexOf(G.uid)>=0;
-  try{await fs().collection('groups').doc(gid).collection('posts').doc(p.id).update({hearts:on?FV().arrayRemove(G.uid):FV().arrayUnion(G.uid)});}
-  catch(e){fail(e,'That');}
+  queued({at:'post:'+p.id,not:on?'Your heart was not removed.':'Your heart was not sent.',later:on?'Your heart will be removed':'Your heart will be sent',hint:notInGroup,
+    run:()=>postRef(gid,p).update({hearts:on?FV().arrayRemove(G.uid):FV().arrayUnion(G.uid)})});
 }
-async function sendReply(gid,p,text){
+function sendReply(gid,p,text){
   text=nz(text);
-  if(!text) return;
-  if(!myName()){say('Add your name under Settings, Groups and sharing, first.');return;}
+  if(!text){say('Write something first.','post:'+p.id);return;}
+  if(!myName()){say('Add your name first, under Settings, Groups and sharing. What you typed is still here.','post:'+p.id,true);return;}
   /* close the box straight away; the reply shows as soon as it is saved on this device */
-  G.replyDraft[p.id]='';G.replyOpen=null;render();
-  try{
-    await fs().collection('groups').doc(gid).collection('replies').add({uid:G.uid,name:myName(),text:text.slice(0,2000),at:Date.now(),date:p.date,postId:p.id,postUid:p.uid});
-  }catch(e){G.replyDraft[p.id]=text;G.replyOpen=p.id;fail(e,'Sending the reply');}
+  G.replyDraft[p.id]='';G.replyOpen=null;say('');
+  queued({at:'post:'+p.id,not:'Your reply was not sent.',later:'Your reply will be sent',kept:true,hint:notInGroup,
+    run:()=>groupRef(gid).collection('replies').add({uid:G.uid,name:myName(),text:text.slice(0,2000),at:Date.now(),date:p.date,postId:p.id,postUid:p.uid}),
+    undo:()=>{const d=G.replyDraft[p.id];G.replyDraft[p.id]=d?text+'\n'+d:text;if(!G.replyOpen) G.replyOpen=p.id;}});
 }
-async function deleteReply(gid,r){
+function deleteReply(gid,r){
   if(!confirm('Delete this reply?')) return;
-  try{await fs().collection('groups').doc(gid).collection('replies').doc(r.id).delete();}catch(e){fail(e,'Deleting');}
+  queued({at:'post:'+r.postId,not:'The reply was not deleted.',later:'The reply will be deleted',run:()=>groupRef(gid).collection('replies').doc(r.id).delete()});
 }
-async function setHidden(gid,p,hidden){
-  try{await fs().collection('groups').doc(gid).collection('posts').doc(p.id).update({hidden:hidden});}catch(e){fail(e,'That');}
+function setHidden(gid,p,hidden){
+  queued({at:'post:'+p.id,not:hidden?'The comment was not hidden.':'The comment is still hidden.',later:hidden?'The comment will be hidden':'The comment will show again',
+    run:()=>postRef(gid,p).update({hidden:hidden})});
 }
 
 /* ---------- the "new" badge on the Groups tab ---------- */
@@ -386,13 +648,19 @@ function render(){
   else if(G.view.mode==='manage'&&G.groups[G.view.gid]) kids=manageView(G.view.gid);
   else kids=listView();
   box.replaceChildren(...kids.filter(Boolean));
+  /* whatever the message was about is not on the page any more: show it at the top */
+  if(G.msg&&G.cloud&&!box.querySelector('.gnow')) box.prepend(el('p',{class:'gmsg gnow'+(G.msgErr?' err':''),text:G.msg}));
   if(focusId){const n=document.getElementById(focusId);if(n){n.focus({preventScroll:true});if(sel&&n.setSelectionRange) try{n.setSelectionRange(sel[0],sel[1]);}catch(e){}}}
 }
 function show(){
   if(G.view.mode==='feed'&&G.view.gid) markSeen(G.view.gid);
+  /* the rules may have been published since: look again each time the tab opens */
+  if(G.cloud&&(rulesOff()||G.loadErr)&&!G.busy) listenAll();
   render();badge();lookUpInvite();
 }
-function msgEl(){return G.msg?el('p',{class:'gmsg',role:'status',text:G.msg}):null;}
+function msgEl(at){return G.msg&&G.msgAt===(at||'')?el('p',{class:'gmsg gnow'+(G.msgErr?' err':''),text:G.msg}):null;}
+/* a button that saves: it stays put, and keeps the cursor, while a save is on its way */
+function saveBtn(id,cls,text,fn,at){return el('button',{type:'button',class:cls,id:id,'aria-disabled':G.busy?'true':null,onclick:()=>{if(G.busy) stillBusy(at);else fn();}},text);}
 function signedOutView(){
   return [
     el('section',{class:'gcard'},
@@ -401,53 +669,102 @@ function signedOutView(){
       el('p',{class:'hint',text:'Groups need you to be signed in, so the app can keep everyone in step.'}),
       el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:()=>A.goSettings('syncSection')},'Sign in or create an account')))];
 }
-function nameField(id){
+function nameField(id,val,keep){
   if(myName()) return null;
   const i=el('input',{type:'text',id:id,autocomplete:'given-name',maxlength:'40',placeholder:'For example, Brandon'});
-  i.value=(G.form&&G.form.name)||'';
-  i.addEventListener('input',()=>{G.form.name=i.value;});
+  i.value=val||'';
+  i.addEventListener('input',()=>keep(i.value));
   return A.labeled('Your name, as others in the group will see it',i);
+}
+/* shown when the database still has rules from before there were groups */
+function setupCard(){
+  if(!G.rulesText&&!G.rulesAsked){
+    G.rulesAsked=true;
+    fetch('firestore.rules').then(r=>r.ok?r.text():'').then(t=>{if(t.indexOf('rules_version')===0) G.rulesText=t;else G.rulesAsked=false;}).catch(()=>{G.rulesAsked=false;});
+  }
+  const link='https://github.com/bmhalsey/JW-Personal-Study-App/blob/main/firestore.rules';
+  const copy=async()=>{
+    try{if(!G.rulesText) throw 0;await navigator.clipboard.writeText(G.rulesText);say('The rules are copied. Now open Firebase.','setup');}
+    catch(e){say('The rules could not be copied here. Open the file with the link below and copy it there.','setup',true);}
+  };
+  return el('section',{class:'gcard gsetup'},
+    el('h3',{text:'Groups need one setup step'}),
+    el('p',{text:"The app's database is turning Groups away, because its newest rules have not been published yet. Until then nobody can start or join a group. Your own notes still save as usual."}),
+    el('details',{open:G.setupOpen===true,ontoggle:e=>{G.setupOpen=e.target.open;}},el('summary',{id:'g-setuphow',text:'How to publish the rules'}),
+      el('p',{class:'hint',text:'This is for the person who set up the app. It takes about five minutes and is easiest on a computer.'}),
+      el('ol',{},
+        el('li',{text:'Tap Copy the rules.'}),
+        el('li',{text:'Tap Open Firebase, and sign in with the Google account that set up the app.'}),
+        el('li',{text:'On the Rules page, select everything in the box, delete it, and paste.'}),
+        el('li',{text:'Tap Publish.'}),
+        el('li',{text:'Come back here and tap Check again. It can take a minute or two to work.'})),
+      el('div',{class:'gbtns'},
+        el('button',{type:'button',class:'btn ghost',id:'g-copyrules',onclick:copy},'Copy the rules'),
+        el('a',{class:'btn ghost',target:'_blank',rel:'noopener',href:'https://console.firebase.google.com/project/'+encodeURIComponent(G.cloud.projectId||'_')+'/firestore/databases/-default-/rules'},'Open Firebase')),
+      el('p',{class:'hint'},el('a',{target:'_blank',rel:'noopener',href:link},'See the rules file'))),
+    msgEl('setup'),
+    el('div',{class:'actions'},saveBtn('g-check','btn','Check again',checkAgain,'setup')));
+}
+function checkAgain(){
+  attempt({at:'setup',doing:'Checking...',not:'Your groups could not be checked.',check:true,
+    run:async()=>{
+      try{
+        await peopleRef().get({source:'server'});
+        await fs().collection('groups').where('members','array-contains',G.uid).get({source:'server'});
+        await readCode('AAAAAAAA');
+      }catch(e){throw oldRules(e)?{say:'Not yet. The database is still refusing Groups. If you have just published the rules, wait a minute or two and check again.'}:e;}
+    },
+    said:'Groups are ready.',
+    then:()=>{
+      G.deny={};G.loadErr='';listenAll();
+      if(G.invite&&G.invite.state==='error') G.invite.state='';
+    }});
 }
 function listView(){
   const kids=[
     el('p',{class:'hint gintro',text:"Study alongside family and friends. Each group sees the daily text comments you share, and how everyone's doing."}),msgEl()];
+  if(rulesOff()) kids.push(setupCard());
+  else if(G.loadErr) kids.push(el('section',{class:'gcard'},el('p',{text:G.loadErr}),msgEl('setup'),el('div',{class:'actions'},saveBtn('g-check','btn ghost','Check again',checkAgain,'setup'))));
   const inv=G.invite;
   if(inv){
-    if(!inv.checked){lookUpInvite();kids.push(el('section',{class:'gcard'},el('p',{text:'Checking your invite...'})));}
-    else if(inv.bad) kids.push(el('section',{class:'gcard'},el('p',{text:"That invite link doesn't work anymore. Ask for a new one."}),
+    if(!inv.state) lookUpInvite();
+    const notNow=saveBtn('g-inv-no','btn ghost','Not now',()=>{clearInvite();render();badge();},'invite');
+    if(!inv.state||inv.state==='looking') kids.push(el('section',{class:'gcard'},el('p',{text:inv.say||'Checking your invite...'})));
+    else if(inv.state==='error') kids.push(el('section',{class:'gcard'},el('p',{class:'gmsg err',text:inv.say}),el('p',{class:'hint',text:'Your invite is kept here, so you can try again later.'}),
+      el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:()=>{inv.state='';render();}},'Try again'),notNow)));
+    else if(inv.state==='bad') kids.push(el('section',{class:'gcard'},el('p',{text:"That invite link doesn't work anymore. Ask for a new one."}),
       el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>{clearInvite();render();badge();}},'OK'))));
     else{
-      if(!G.form||G.form.kind!=='invite') G.form={kind:'invite',name:''};
       kids.push(el('section',{class:'gcard invite'},
         el('h3',{text:"You've been invited to join "+inv.name}),
-        nameField('g-inv-name'),
+        nameField('g-inv-name',inv.typed,v=>{inv.typed=v;}),msgEl('invite'),
         el('div',{class:'actions'},
-          el('button',{type:'button',class:'btn',disabled:G.busy,onclick:()=>joinGroup({code:inv.code,gid:inv.gid,name:inv.name},G.form.name)},'Join '+inv.name),
-          el('button',{type:'button',class:'btn ghost',onclick:()=>{clearInvite();G.form=null;render();badge();}},'Not now'))));
+          saveBtn('g-inv-join','btn','Join '+inv.name,()=>joinGroup(inv.code,inv.typed,'invite',inv.name),'invite'),notNow)));
     }
   }
   if(!G.loaded) kids.push(el('p',{class:'hint',text:'Loading your groups...'}));
   sortedGroups().forEach(g=>kids.push(groupCard(g)));
-  if(G.loaded&&!sortedGroups().length&&!inv) kids.push(el('p',{class:'hint',text:'You are not in a group yet. Start one and invite your family, or join one with a code someone sent you.'}));
+  if(G.loaded&&G.fromCache&&!sortedGroups().length&&!rulesOff()) kids.push(el('p',{class:'hint',text:"The app isn't connected right now, so your groups may be missing here. They show once it connects."}));
+  else if(G.loaded&&!sortedGroups().length&&!inv&&!rulesOff()&&!G.loadErr) kids.push(el('p',{class:'hint',text:'You are not in a group yet. Start one and invite your family, or join one with a code someone sent you.'}));
   const f=G.form;
   if(f&&f.kind==='create'){
     const gn=el('input',{type:'text',id:'g-new-name',maxlength:'60',placeholder:'For example, Family'});
     gn.value=f.gname||'';gn.addEventListener('input',()=>{f.gname=gn.value;});
-    kids.push(el('section',{class:'gcard'},el('h3',{text:'Start a group'}),A.labeled('Group name',gn),nameField('g-my-name'),
+    kids.push(el('section',{class:'gcard'},el('h3',{text:'Start a group'}),A.labeled('Group name',gn),nameField('g-my-name',f.name,v=>{f.name=v;}),msgEl('create'),
       el('div',{class:'actions'},
-        el('button',{type:'button',class:'btn',disabled:G.busy,onclick:()=>createGroup(f.gname,f.name||myName())},'Start the group'),
-        el('button',{type:'button',class:'btn ghost',onclick:()=>{G.form=null;G.msg='';render();}},'Cancel'))));
+        saveBtn('g-start','btn','Start the group',()=>createGroup(f),'create'),
+        saveBtn('g-cancel','btn ghost','Cancel',()=>{G.form=null;G.trying=null;clearMsg();render();},'create'))));
   }else if(f&&f.kind==='join'){
     const ci=el('input',{type:'text',id:'g-code',maxlength:'9',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',placeholder:'K7MQ-4RXA',class:'codein'});
     ci.value=f.code||'';ci.addEventListener('input',()=>{f.code=ci.value;});
-    kids.push(el('section',{class:'gcard'},el('h3',{text:'Join with a code'}),A.labeled('Group code',ci),nameField('g-my-name'),
+    kids.push(el('section',{class:'gcard'},el('h3',{text:'Join with a code'}),A.labeled('Group code',ci),nameField('g-my-name',f.name,v=>{f.name=v;}),msgEl('join'),
       el('div',{class:'actions'},
-        el('button',{type:'button',class:'btn',disabled:G.busy,onclick:async()=>{const found=await findCode(f.code);if(found) joinGroup(found,f.name||myName());}},'Join'),
-        el('button',{type:'button',class:'btn ghost',onclick:()=>{G.form=null;G.msg='';render();}},'Cancel'))));
+        saveBtn('g-join','btn','Join',()=>joinGroup(f.code,f.name,'join'),'join'),
+        saveBtn('g-cancel','btn ghost','Cancel',()=>{G.form=null;G.trying=null;clearMsg();render();},'join'))));
   }else{
     kids.push(el('div',{class:'gbtns'},
-      el('button',{type:'button',class:'btn',onclick:()=>{G.form={kind:'create',name:'',gname:''};G.msg='';render();const i=$('g-new-name');if(i) i.focus();}},'Create a group'),
-      el('button',{type:'button',class:'btn ghost',onclick:()=>{G.form={kind:'join',name:'',code:''};G.msg='';render();const i=$('g-code');if(i) i.focus();}},'Join with a code')));
+      el('button',{type:'button',class:'btn',onclick:()=>{G.form={kind:'create',name:'',gname:''};clearMsg();render();const i=$('g-new-name');if(i) i.focus();}},'Create a group'),
+      el('button',{type:'button',class:'btn ghost',onclick:()=>{G.form={kind:'join',name:'',code:''};clearMsg();render();const i=$('g-code');if(i) i.focus();}},'Join with a code')));
   }
   kids.push(el('p',{class:'hint',text:'Only people in a group can see it. Your personal study, prayer list, questions and other notes are never shared.'}));
   return kids;
@@ -465,7 +782,7 @@ function groupCard(g){
     el('span',{class:'grp-sum'},'Today: ',el('b',{text:did+' of '+n}),' did the daily text · '+comments+' comment'+(comments===1?'':'s')));
 }
 function openFeed(gid){
-  G.view={mode:'feed',gid:gid,date:todayKey()};G.msg='';G.replyOpen=null;G.personOpen=null;
+  G.opening=null;G.view={mode:'feed',gid:gid,date:todayKey()};clearMsg();G.replyOpen=null;G.personOpen=null;
   if(A.tab()!=='groups') A.setTab('groups');
   markSeen(gid);render();badge();window.scrollTo(0,0);
 }
@@ -476,9 +793,9 @@ function feedView(gid){
   const minK=keyOf(addDays(new Date(),-DAYS_BACK+1));
   const dt=A.dtFor(k);
   const kids=[
-    el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:()=>{G.view={mode:'list',gid:null,date:t};G.msg='';render();badge();}},'← Groups')),
+    el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:()=>{G.opening=null;G.view={mode:'list',gid:null,date:t};clearMsg();render();badge();}},'← Groups')),
     el('div',{class:'ghead'},el('h2',{class:'sect',text:g.name}),
-      el('button',{type:'button',class:'link',onclick:()=>{G.view.mode='manage';G.msg='';render();window.scrollTo(0,0);}},'Invite · '+n+(n===1?' person':' people'))),
+      el('button',{type:'button',class:'link',onclick:()=>{G.view.mode='manage';clearMsg();render();window.scrollTo(0,0);}},'Invite · '+n+(n===1?' person':' people'))),
     msgEl(),
     el('div',{class:'datenav'},
       el('button',{type:'button',class:'icon','aria-label':'Earlier day',disabled:k<=minK,onclick:()=>{G.view.date=keyOf(addDays(parseKey(k),-1));G.replyOpen=null;render();}},svg(A.ICON_LEFT)),
@@ -494,11 +811,14 @@ function feedView(gid){
   kids.push(el('h3',{class:'gsub',text:k===t?"Today's comments":'Comments'}));
   if(!posts.length) kids.push(el('p',{class:'hint',text:'No comments for this day yet.'}));
   posts.forEach(p=>kids.push(postEl(gid,p)));
-  const mine=A.day(k);
-  if(k>=keyOf(addDays(new Date(),-7))&&!posts.some(p=>p.uid===G.uid&&p.kind==='dt')){
-    const why=!share().comments?'Your daily text comments are private.':dayPrivate(k)?'You kept this day private.':!groupOn(gid)?'You are not sharing with this group.':(mine&&nz(mine.text.note))?'Sharing your comment...':'';
+  const mine=A.day(k),bad=shareProblem(gid,k);
+  if(bad) kids.push(el('div',{class:'gcard'},el('p',{class:'gmsg err',text:bad}),
+    el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>{say('');syncShares(k);render();}},'Try again'))));
+  else if(k>=keyOf(addDays(new Date(),-7))&&!posts.some(p=>p.uid===G.uid&&p.kind==='dt')){
+    const why=!share().comments?'Your daily text comments are private.':dayPrivate(k)?'You kept this day private.':!groupOn(gid)?'You are not sharing with this group.':(mine&&nz(mine.text.note))?(G.sent[gid+'/'+k+'_'+G.uid]?'Sharing your comment...':G.postsIn[gid]?'Your comment for this day has not been shared with this group.':'Loading...'):'';
+    const offer=why.indexOf('Your comment for')===0&&myName();
     kids.push(el('div',{class:'gcard gyours'},el('p',{text:why||'Add your comment on Today and it shows here.'}),
-      el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>A.openDay(k,'text')},why&&why!=='Sharing your comment...'?'Open Today':'Write your comment'))));
+      el('div',{class:'actions'},offer?el('button',{type:'button',class:'btn',onclick:()=>{syncShares(k,{add:gid});render();}},'Share it'):null,el('button',{type:'button',class:'btn ghost',onclick:()=>A.openDay(k,'text')},why&&why!=='Sharing your comment...'?'Open Today':'Write your comment'))));
   }
   return kids;
 }
@@ -544,7 +864,8 @@ function postEl(gid,p){
     ...textWithRefs(p.text||''),
     el('div',{class:'acts'},
       el('button',{type:'button',class:'react'+(iHeart?' mine':''),'aria-pressed':String(iHeart),'aria-label':(iHeart?'Remove your heart':'Heart')+', '+hearts.length,onclick:()=>toggleHeart(gid,p)},svg(ICON_HEART),String(hearts.length||'')),
-      el('button',{type:'button',class:'react',onclick:()=>{G.replyOpen=G.replyOpen===p.id?null:p.id;render();const i=$('rp-'+p.id);if(i) i.focus();}},'Reply'+(reps.length?' · '+reps.length:'')))];
+      el('button',{type:'button',class:'react',onclick:()=>{G.replyOpen=G.replyOpen===p.id?null:p.id;render();const i=$('rp-'+p.id);if(i) i.focus();}},'Reply'+(reps.length?' · '+reps.length:''))),
+    msgEl('post:'+p.id)];
   reps.forEach(r=>{
     const rm=r.uid===G.uid;
     kids.push(el('div',{class:'reply'},avatar(r.uid,rm?myName():r.name),
@@ -562,8 +883,7 @@ function postEl(gid,p){
 }
 function manageView(gid){
   const g=G.groups[gid],mem=G.members[gid]||{},owner=g.owner===G.uid,link=inviteLink(g.code);
-  const msg=el('p',{class:'hint',role:'status'});
-  const copy=async()=>{try{await navigator.clipboard.writeText(link);msg.textContent='Link copied.';}catch(e){msg.textContent='Copy this link: '+link;}};
+  const copy=async()=>{try{await navigator.clipboard.writeText(link);say('Link copied.','share');}catch(e){say('Copy this link: '+link,'share');}};
   const kids=[
     el('div',{class:'bar'},el('button',{type:'button',class:'link',onclick:()=>openFeed(gid)},'← '+g.name)),
     el('h2',{class:'sect',text:'Invite people'}),msgEl(),
@@ -574,26 +894,28 @@ function manageView(gid){
           if(navigator.share){try{await navigator.share({title:'Join '+g.name+' on the Study Log',text:'Join my group "'+g.name+'" on the Study Log:',url:link});return;}catch(e){if(e&&e.name==='AbortError') return;}}
           copy();}},'Share invite link'),
         el('button',{type:'button',class:'btn ghost',onclick:copy},'Copy link')),
-      msg,
+      msgEl('share'),
       el('p',{class:'hint',text:'Or they can tap "Join with a code" and type:'}),
       el('div',{class:'gcode','aria-label':'Group code '+g.code.split('').join(' ')},showCode(g.code)),
       el('p',{class:'hint',text:'Anyone with the link or code can join, so share it only with people you mean to invite.'+(owner?' You can make a new code anytime, which stops the old one working.':'')}),
-      owner?el('button',{type:'button',class:'btn ghost',onclick:()=>makeNewCode(gid)},'Make a new code'):null),
+      msgEl('code:'+gid),owner?saveBtn('g-newcode','btn ghost','Make a new code',()=>makeNewCode(gid),'code:'+gid):null),
     el('section',{class:'gcard'},el('h3',{text:'People in '+g.name}),
       el('div',{class:'mems'},(g.members||[]).map(uid=>{
         const m=mem[uid]||{},me=uid===G.uid;
         return el('div',{class:'mem'},avatar(uid,me?myName():m.name),
           el('span',{class:'mn'},me?'You':(m.name||'Joining...'),uid===g.owner?el('small',{text:'Started the group'}):null),
-          owner&&!me?el('button',{type:'button',class:'rm',onclick:()=>removePerson(gid,uid)},'Remove'):null);
+          owner&&!me?saveBtn('g-rm-'+uid,'rm','Remove',()=>removePerson(gid,uid),'people:'+gid):null);
       })),
+      msgEl('people:'+gid),
       el('p',{class:'hint',text:'Whoever starts a group can remove people and hide comments. Anyone can delete their own comments or leave a group.'}))];
   const sec=el('section',{class:'gcard'});
   if(owner){
     const ni=el('input',{type:'text',id:'g-rename',maxlength:'60'});
-    ni.value=g.name;
-    sec.append(A.labeled('Group name',ni),el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>renameGroup(gid,ni.value)},'Save name')));
+    ni.value=G.renameDraft[gid]===undefined?g.name:G.renameDraft[gid];
+    ni.addEventListener('input',()=>{G.renameDraft[gid]=ni.value;});
+    sec.append(A.labeled('Group name',ni),msgEl('rename:'+gid)||'',el('div',{class:'actions'},saveBtn('g-saverename','btn ghost','Save name',()=>renameGroup(gid,ni.value),'rename:'+gid)));
   }
-  sec.append(el('button',{type:'button',class:'btn danger',onclick:()=>leaveGroup(gid)},'Leave this group'));
+  sec.append(msgEl('leave:'+gid)||'',saveBtn('g-leave','btn danger','Leave this group',()=>leaveGroup(gid),'leave:'+gid));
   kids.push(sec);
   return kids;
 }
@@ -610,26 +932,30 @@ function paintShare(box,k){
     :dayPrivate(k)?"This day's comment is private"
     :!on.length?'Not shared with any group'
     :null;
+  const bad=groups.map(g=>shareProblem(g.id,k,line!==null||!groupOn(g.id))).find(Boolean);
   const names=[];
   on.forEach((g,i)=>{if(i) names.push(i===on.length-1?' and ':', ');names.push(el('b',{text:g.name}));});
   const kids=[el('div',{class:'shareline'},svg(ICON_PEOPLE),
-    el('span',{},line||['Shared with ',names]),
+    el('span',{},bad||line||['Shared with ',names]),
     el('button',{type:'button',class:'link','aria-expanded':String(G.shareOpen),onclick:()=>{G.shareOpen=!G.shareOpen;paintShare(box,k);}},'Change'))];
   if(G.shareOpen){
     const priv=el('input',{type:'checkbox',id:'sh-private'});
     priv.checked=dayPrivate(k);
-    priv.onchange=()=>{savePeople({privateDays:{[k]:priv.checked}}).then(()=>{syncShares(k);paintShare(box,k);});};
+    const redraw=()=>{syncShares(k);refreshToday();};
+    priv.onchange=()=>{savePeople({privateDays:{[k]:priv.checked}},{note:'dtShareNote',redraw:redraw});redraw();};
     const rows=[el('div',{class:'checkrow'},priv,el('label',{for:'sh-private',text:"Keep this day's comment private"}))];
     groups.forEach(g=>{
       const c=el('input',{type:'checkbox',id:'sh-g-'+g.id});
       c.checked=groupOn(g.id);c.disabled=dayPrivate(k)||!sh.comments;
-      c.onchange=()=>{savePeople({groupsOff:{[g.id]:!c.checked}}).then(()=>{resyncAll();paintShare(box,k);});};
+      c.onchange=()=>{const all=()=>{resyncAll();refreshToday();};savePeople({groupsOff:{[g.id]:!c.checked}},{note:'dtShareNote',redraw:all});all();};
       rows.push(el('div',{class:'checkrow'},c,el('label',{for:c.id,text:'Share with '+g.name})));
     });
-    kids.push(el('div',{class:'sharepanel'},rows,
+    kids.push(el('div',{class:'sharepanel'},rows,noteEl('dtShareNote'),
       el('button',{type:'button',class:'link',onclick:()=>A.goSettings('shareSection')},'More sharing settings')));
-  }else if(line===null) kids.push(el('p',{class:'hint shared-note',text:'Shared when you finish typing.'}));
+  }else if(line===null&&!bad) kids.push(el('p',{class:'hint shared-note',text:'Shared when you finish typing.'}));
+  const ae=document.activeElement,focusId=ae&&box.contains(ae)&&ae.id;
   box.replaceChildren(...kids);
+  if(focusId&&$(focusId)) $(focusId).focus({preventScroll:true});
 }
 
 /* ---------- Settings: what you share ---------- */
@@ -640,25 +966,37 @@ function shareSection(){
     return sec;
   }
   const name=el('input',{type:'text',id:'s-myname',maxlength:'40',autocomplete:'given-name',placeholder:'Your first name'});
-  name.value=myName();
-  const nmsg=el('p',{class:'hint',role:'status'});
-  name.addEventListener('change',async()=>{if(await saveName(name.value)){nmsg.textContent='Saved.';resyncAll();}});
-  sec.append(A.labeled('Your name in groups',name),nmsg);
-  const sh=share();
-  const sw=(id,label,sub,val,on)=>{
-    const c=el('input',{type:'checkbox',id:id,role:'switch'});c.checked=val;c.onchange=()=>on(c.checked);
+  /* a name that could not be saved stays in the box, with a button to try again */
+  name.value=G.nameDraft===null?myName():G.nameDraft;
+  const again=el('button',{type:'button',class:'btn ghost',id:'s-myname-again',hidden:G.nameDraft===null,onclick:()=>saveIt()},'Save name');
+  const showAgain=()=>{const b=$('s-myname-again');if(b) b.hidden=G.nameDraft===null;};
+  const saveIt=()=>{
+    const v=cut(name.value,40);
+    if(!v){note('nameNote','Your name cannot be empty. It has not been changed.',true);return;}
+    G.nameDraft=null;showAgain();
+    if(v===myName()){note('nameNote','',false,true);return;}
+    savePeople({name:v},{note:'nameNote',not:'Your name was not saved.',kept:true,done:'Saved.',
+      redraw:()=>{G.nameDraft=v;showAgain();resyncAll();}});
+    resyncAll();
+  };
+  name.addEventListener('change',saveIt);
+  sec.append(A.labeled('Your name in groups',name),noteEl('nameNote'),el('div',{class:'actions'},again));
+  /* now: reads the saved value again, to put the switch back if the change was refused */
+  const sw=(id,label,sub,now,patch)=>{
+    const c=el('input',{type:'checkbox',id:id,role:'switch'});c.checked=now();
+    c.onchange=()=>{savePeople(patch(c.checked),{note:'shareNote',redraw:()=>{const x=$(id);if(x) x.checked=now();resyncAll();}});resyncAll();};
     return el('div',{class:'checkrow'},c,el('label',{for:id},label,el('small',{class:'chsub',text:sub})));
   };
   sec.append(el('p',{class:'boxlabel',text:'What you share'}),
-    sw('s-sh-comments','Daily text comments','Shared by default',sh.comments,v=>savePeople({share:{comments:v}}).then(resyncAll)),
-    sw('s-sh-progress','My progress','Streak, done today, reading path',sh.progress,v=>savePeople({share:{progress:v}}).then(resyncAll)),
-    sw('s-sh-bible','Bible reading notes','The one-line summary of what you read. Off unless you turn it on.',sh.bible,v=>savePeople({share:{bible:v}}).then(resyncAll)));
+    sw('s-sh-comments','Daily text comments','Shared by default',()=>share().comments,v=>({share:{comments:v}})),
+    sw('s-sh-progress','My progress','Streak, done today, reading path',()=>share().progress,v=>({share:{progress:v}})),
+    sw('s-sh-bible','Bible reading notes','The one-line summary of what you read. Off unless you turn it on.',()=>share().bible,v=>({share:{bible:v}})));
   const groups=sortedGroups();
   if(groups.length){
     sec.append(el('p',{class:'boxlabel',text:'Share with'}));
-    groups.forEach(g=>sec.append(sw('s-sh-g-'+g.id,g.name,(g.members||[]).length+' people',groupOn(g.id),v=>savePeople({groupsOff:{[g.id]:!v}}).then(resyncAll))));
+    groups.forEach(g=>sec.append(sw('s-sh-g-'+g.id,g.name,(g.members||[]).length+' people',()=>groupOn(g.id),v=>({groupsOff:{[g.id]:!v}}))));
   }
-  sec.append(el('p',{class:'hint',text:'Never shared: personal study, prayer list, questions, ministry and meeting notes, and the Notebook.'}),
+  sec.append(noteEl('shareNote'),el('p',{class:'hint',text:'Never shared: personal study, prayer list, questions, ministry and meeting notes, and the Notebook.'}),
     el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>A.setTab('groups')},groups.length?'Open Groups':'Start or join a group')));
   return sec;
 }
@@ -684,27 +1022,31 @@ async function tokenId(t){
 }
 const pushOn=()=>!!lsGet('sl.push','')&&'Notification' in window&&Notification.permission==='granted';
 const timeZone=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';}catch(e){return 'UTC';}};
-async function enablePush(ask){
+async function enablePush(ask,onSlow){
   const key=vapidKey();
-  if(!key) throw {msg:'Notifications need one more setup step in Firebase first (see below).'};
+  if(!key) throw {say:'Notifications need one more setup step in Firebase first (see below).'};
+  if(offline()) throw {code:'offline'};
   if(ask){
     const perm=await Notification.requestPermission();
-    if(perm!=='granted') throw {msg:perm==='denied'?'Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.':'Notifications were not turned on.'};
+    if(perm!=='granted') throw {say:perm==='denied'?'Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.':'Notifications were not turned on.'};
   }
-  await G.cloud.loadMessaging();
-  const reg=await navigator.serviceWorker.ready;
-  const token=await G.cloud.firebase.messaging().getToken({vapidKey:key,serviceWorkerRegistration:reg});
-  if(!token) throw {msg:'Could not set up this device for notifications.'};
+  const token=await limit((async()=>{
+    await G.cloud.loadMessaging();
+    const reg=await navigator.serviceWorker.ready;
+    return G.cloud.firebase.messaging().getToken({vapidKey:key,serviceWorkerRegistration:reg});
+  })(),onSlow);
+  if(!token) throw {say:'Could not set up this device for notifications.'};
   const id=await tokenId(token),old=lsGet('sl.push','');
-  await fs().doc('people/'+G.uid).set({tokens:{[id]:{token:token,at:Date.now(),device:deviceLabel()}},tz:timeZone()},{merge:true});
-  if(old&&old!==id) await fs().doc('people/'+G.uid).update({['tokens.'+old]:FV().delete()}).catch(()=>{});
+  await limit(peopleRef().set({tokens:{[id]:{token:token,at:Date.now(),device:deviceLabel()}},tz:timeZone()},{merge:true}),onSlow);
+  if(old&&old!==id) peopleRef().update({['tokens.'+old]:FV().delete()}).catch(()=>{});
   lsSet('sl.push',id);
 }
 async function disablePush(){
   const id=lsGet('sl.push','');
   lsSet('sl.push','');
-  try{await G.cloud.loadMessaging();await G.cloud.firebase.messaging().deleteToken();}catch(e){}
-  if(id) await fs().doc('people/'+G.uid).update({['tokens.'+id]:FV().delete()}).catch(()=>{});
+  /* goes out by itself, now or when there is a connection again */
+  if(id) peopleRef().update({['tokens.'+id]:FV().delete()}).catch(()=>{});
+  try{await limit((async()=>{await G.cloud.loadMessaging();await G.cloud.firebase.messaging().deleteToken();})());}catch(e){}
 }
 let setupNotify=function(){
   /* keep this device's registration fresh and the time zone current, quietly */
@@ -755,7 +1097,9 @@ let notifySection=function(){
     sec.append(el('p',{class:'hint',text:'Sign in to get reminders for the daily text and Bible reading, and to hear when someone in your group replies to you.'}));
     return sec;
   }
-  const msg=el('p',{class:'hint',role:'status'});
+  const msg=noteEl('notifyNote');
+  const tell=(m,err,done)=>note('notifyNote',m,err,done);
+  const slow=()=>tell(SLOW);
   const redraw=()=>{const b=$('notifySection');if(b) b.replaceWith(notifySection());};
   const sup=pushSupport();
   if(sup==='ios-install') sec.append(el('p',{text:'On iPhone and iPad, notifications work once the app is on your Home Screen (iOS 16.4 or later). In Safari, tap Share, then Add to Home Screen, and open the app from there.'}));
@@ -768,15 +1112,18 @@ let notifySection=function(){
     if(on){
       acts.append(
         el('button',{type:'button',class:'btn ghost',onclick:async()=>{
-          testAt=Date.now();msg.textContent='Sending...';
-          try{await fs().doc('people/'+G.uid).set({testAt:testAt},{merge:true});}catch(e){msg.textContent='Could not send. Check your connection.';return;}
-          setTimeout(()=>{if(testAt&&!(G.me.testResult&&G.me.testResult.at>testAt)) msg.textContent='No answer from the notification server yet. If nothing arrives, its setup may not be finished (see the README).';},20000);
+          const o={not:'The test was not sent.'},at=Date.now();
+          if(offline()){tell(explain({code:'offline'},o),true);return;}
+          testAt=at;tell('Sending...',false,true);
+          try{await limit(peopleRef().set({testAt:at},{merge:true}),slow);}catch(e){if(testAt===at) testAt=0;tell(explain(e,o),true);return;}
+          tell('Sending...',false,true);
+          setTimeout(()=>{if(testAt===at&&!(G.me.testResult&&G.me.testResult.at>at)) tell('No answer from the notification server yet. If nothing arrives, its setup may not be finished (see the README).',false,true);},20000);
         }},'Send a test notification'),
-        el('button',{type:'button',class:'btn ghost',onclick:async()=>{await disablePush();redraw();}},'Turn off on this device'));
+        el('button',{type:'button',class:'btn ghost',onclick:async()=>{tell('Turning off...',false,true);await disablePush();redraw();}},'Turn off on this device'));
     }else if(!blocked){
       acts.append(el('button',{type:'button',class:'btn',id:'n-enable',onclick:async()=>{
-        msg.textContent='Turning on...';
-        try{await enablePush(true);redraw();}catch(e){msg.textContent=(e&&e.msg)||('Could not turn on notifications. '+((e&&e.message)||''));}
+        tell('Turning on...',false,true);
+        try{await enablePush(true,slow);redraw();}catch(e){tell(explain(e,{not:'Notifications were not turned on.'}),true);}
       }},'Turn on notifications'));
     }
     sec.append(acts,msg);
@@ -794,13 +1141,13 @@ let notifySection=function(){
   const sel=(id,label,key,def)=>{
     const s=el('select',{id:id},timeOptions().map(o=>el('option',{value:o[0],text:o[1]})));
     s.value=n[key]===undefined?def:n[key];
-    s.onchange=()=>savePeople({notify:{[key]:s.value},tz:timeZone()});
+    s.onchange=()=>savePeople({notify:{[key]:s.value},tz:timeZone()},{note:'remindNote',redraw:()=>{const x=$(id),v=(G.me.notify||{})[key];if(x) x.value=v===undefined?def:v;}});
     return A.labeled(label,s);
   };
   const chk=(id,label,key,def)=>{
     const c=el('input',{type:'checkbox',id:id});
     c.checked=n[key]===undefined?def:n[key]===true;
-    c.onchange=()=>savePeople({notify:{[key]:c.checked},tz:timeZone()});
+    c.onchange=()=>savePeople({notify:{[key]:c.checked},tz:timeZone()},{note:'remindNote',redraw:()=>{const x=$(id),v=(G.me.notify||{})[key];if(x) x.checked=v===undefined?def:v===true;}});
     return el('div',{class:'checkrow'},c,el('label',{for:id,text:label}));
   };
   sec.append(el('p',{class:'boxlabel',text:'Reminders'}),
@@ -812,6 +1159,7 @@ let notifySection=function(){
     chk('n-hearts','When someone hearts my comment','hearts',true),
     chk('n-replies','When someone replies to me','replies',true),
     chk('n-posts','Every new comment in my groups','groupPosts',false),
+    noteEl('remindNote'),
     el('p',{class:'hint',text:'These choices apply on every device where notifications are on.'}));
   return sec;
 };

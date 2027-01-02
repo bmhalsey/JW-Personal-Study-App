@@ -264,7 +264,8 @@ async function connectCloud(){
   }),15000);
   if(!user) throw Object.assign(new Error('signed_out'),{code:'signed_out'});
   const fs=fb.firestore();
-  try{await fs.enablePersistence({synchronizeTabs:true});}catch(e){}
+  state.persist=false;
+  try{await fs.enablePersistence({synchronizeTabs:true});state.persist=true;}catch(e){}
   state.email=user.email||'';
   state.uid=user.uid;state.fs=fs;
   outboxKey='dsl.outbox:'+cfg.projectId+':'+user.uid;
@@ -395,7 +396,7 @@ window.DSL={mergeParts,
   outbox:()=>Object.values(outbox),
   localDump:localDump,
   /* groups and notifications talk to Firebase directly; null when not signed in */
-  cloud:()=>state.mode==='cloud'&&state.fs?{fs:state.fs,uid:state.uid,email:state.email,firebase:window.firebase,
+  cloud:()=>state.mode==='cloud'&&state.fs?{fs:state.fs,uid:state.uid,email:state.email,persist:!!state.persist,firebase:window.firebase,
     projectId:(parseFbConfig(fbConfigText())||{}).projectId,builtIn:!String(settings.firebase||'').trim(),loadMessaging:loadMessaging}:null
 };
 })();
