@@ -362,6 +362,75 @@ class Today(unittest.TestCase):
         self.assertFalse(self.doc('progress', 'bible')['topicDone'].get('0'))
         self.assertEqual(self.doc('days', DAY)['bible']['ref'], '')
 
+    def test_mark_done_before_sync_keeps_what_i_read_from_another_device(self):
+        """the reading record is here, today's entry is not yet"""
+        bible = {base.CLOUD + 'progress/bible': {'read': {}, 'path': 'topics', 'topic': 'anxiety', 'updatedAt': 5}}
+        self.page.evaluate("""([b,d])=>{localStorage.setItem('dsl.settings.v1',JSON.stringify({signedIn:true}));
+          localStorage.setItem('fake.cache',JSON.stringify(b));localStorage.setItem('fake.srv',JSON.stringify({...b,...d}));}""",
+                           [bible, {f'{base.CLOUD}days/{DAY}': {'date': DAY, 'updatedAt': 5, 'bible': {'ref': 'My own words', 'note': 'n', 'line': 'l'}}}])
+        self.page.add_init_script(base.FAKE_SYNC)
+        self.page.goto(base.URL)
+        self.step('bible')
+        self.page.locator('#check-bible').click()
+        self.page.wait_for_timeout(900)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(2500)
+        b = self.server(f'days/{DAY}')['bible']
+        self.assertEqual((b['done'], b['ref'], b['note'], b['line']), (True, 'My own words', 'n', 'l'))
+
+    def test_undo_never_unticks_another_topic(self):
+        self.bible({}, path='topics', topic='anxiety')
+        self.load()
+        self.step('bible')
+        self.page.locator('#check-bible').click()
+        self.week()
+        self.stop('read')
+        self.page.evaluate("[...document.querySelectorAll('.topic')].find(x=>x.textContent==='The last days').click()")
+        self.page.locator('#wkPanel input[type=checkbox]').first.check()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['topicDone'].get('0'), DAY)
+        self.button('Today').click()
+        self.step('bible')
+        self.done('bible')
+        self.saved()
+        now = self.doc('progress', 'bible')
+        self.assertEqual((now['topic'], now['topicDone'].get('0')), ('lastdays', DAY))
+
+    def test_typed_words_outlive_a_failed_save_and_never_steer_a_later_week(self):
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 12-17', 'updatedAt': 5})
+        self.seed('weeks', d(7), {'start': d(7), 'myReading': 'Exodus 14-20', 'updatedAt': 5})
+        self.load()
+        card, ref = self.page.locator('#verseCard'), self.page.locator('#verseCard .vref')
+        first = ref.inner_text()
+        card.get_by_role('button', name='Check').click()
+        card.locator('#verseText').fill('Half a verse')
+        self.page.evaluate("()=>{window.keep=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.includes('/verses/')) throw new DOMException('full','QuotaExceededError');return keep.call(this,k,v);};}")
+        card.get_by_role('button', name='Save the words').click()
+        self.page.wait_for_timeout(900)
+        self.load()
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('Half a verse')
+        # next week has its own suggestion, and the typed words are still among the choices
+        self.page.clock.set_system_time(plan.datetime.datetime.fromisoformat(d(8) + 'T10:00:00'))
+        self.load()
+        expect(ref).to_contain_text('Exodus')
+        card.get_by_role('button', name='Swap').click()
+        card.locator('.vpicks').get_by_role('button', name=first, exact=True).click()
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('Half a verse')
+        # words for it arrived from elsewhere: both are shown, and nothing is hidden
+        self.seed('verses', 'v1', {'ref': first, 'text': 'Words from the phone', 'createdAt': 1, 'updatedAt': 1})
+        self.load()
+        card.get_by_role('button', name='Check').click()
+        expect(card).to_contain_text('Words from the phone')
+        expect(card).to_contain_text('Half a verse')
+        card.get_by_role('button', name='Save it too').click()
+        self.saved()
+        expect(card).not_to_contain_text('not in your Treasury yet')
+        texts = self.page.evaluate("Object.keys(localStorage).filter(k=>k.includes('/verses/')).map(k=>JSON.parse(localStorage.getItem(k)).text).sort()")
+        self.assertEqual(texts, ['Half a verse', 'Words from the phone'])
+        self.assertEqual(self.page.evaluate("localStorage.getItem('dsl.verseDrafts.v1')"), '{}')
+
     def test_the_page_and_its_scripts_are_one_version(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
         page, sw = (open(os.path.join(root, f), encoding='utf-8').read() for f in ('index.html', 'sw.js'))

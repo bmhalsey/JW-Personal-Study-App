@@ -590,7 +590,7 @@ async function pump(){
     }
   }finally{
     writing=false;
-    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();fillLater();}
+    if(!pending.size){updateSyncStatus();settleDrafts();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();fillLater();}
   }
 }
 function newId(coll){
@@ -1403,11 +1403,12 @@ function tickBible(){
   const b=draft.bible,was=S.autoRead;
   S.autoRead=null;
   if(b.done){
-    const empty=!nz(b.ref),ti=empty&&S.bibleSeen&&draft.date===todayKey()&&readPath()==='topics'&&!offPlan.has(draft.date)?topicInfo():null,i=ti?topicAt(ti):-1;
+    const empty=!nz(b.ref),ti=empty&&S.bibleSeen&&dayKnown(draft.date)&&draft.date===todayKey()&&readPath()==='topics'&&!offPlan.has(draft.date)?topicInfo():null,i=ti?topicAt(ti):-1;
     if(i>=0){
-      /* on the topic path the card shows one reading, and that is the one marked */
+      /* on the topic path the card shows one reading, and that is the one marked. Only once the
+         saved day is here, so it can never write over what was typed on another device. */
       b.ref=ti.t.days[i][0];
-      if(!ti.done.has(i)){tickTopic(i,draft.date);S.autoRead={date:draft.date,ref:b.ref,chs:[],topic:i};}
+      if(!ti.done.has(i)){tickTopic(i,draft.date);S.autoRead={date:draft.date,ref:b.ref,chs:[],topic:{id:ti.t.id,i:i}};}
       return;
     }
     fillPlanRef();
@@ -1415,7 +1416,7 @@ function tickBible(){
     if(chs.length&&S.bibleSeen) S.autoRead={date:draft.date,ref:empty?b.ref:null,chs:chs};
     markReadQuiet(b.ref);
   }else if(was&&was.date===draft.date&&bibleReady()){
-    if(was.topic!=null) tickTopic(was.topic,'');
+    if(was.topic){const ti=topicInfo();if(ti&&ti.t.id===was.topic.id&&ti.on[was.topic.i]===was.date) tickTopic(was.topic.i,'');}
     else{markRead(was.chs,false);noteReading(was.chs);}
     if(was.ref&&b.ref===was.ref) b.ref='';
   }
@@ -4018,12 +4019,25 @@ async function askWeek(){
    saved (v_ in the garden's record). The words shown are ones the person saved: in the Treasury,
    or in a daily text entry. */
 const VS={open:false,swap:false,week:''};
-/* Words being typed are kept on this device, each under its own verse, until they are saved. */
-const verseDrafts=()=>window.DSL.settings.verseDrafts||{};
+/* Words being typed are kept on this device, each under its own verse, until the Treasury has them.
+   They have a place of their own, read again before each change, so two open tabs never drop them. */
+const DRAFT_KEY='dsl.verseDrafts.v1';
+let draftMem={};
+function verseDrafts(){
+  try{const m=JSON.parse(localStorage.getItem(DRAFT_KEY)||'{}');return m&&typeof m==='object'?m:{};}catch(e){return draftMem;}
+}
 function draftWords(label,week,text){
   const m=Object.assign({},verseDrafts());
   if(nz(text)) m[label]={w:week,t:text};else delete m[label];
-  window.DSL.saveSettings({verseDrafts:m});
+  draftMem=m;
+  try{localStorage.setItem(DRAFT_KEY,JSON.stringify(m));}catch(e){}
+}
+/* a draft is let go only when the same words are in the Treasury and written, not just on the way */
+function settleDrafts(){
+  if(writing) return;
+  const d=verseDrafts();
+  Object.keys(d).forEach(l=>{const r=findRefs(l)[0];
+    if(r&&activeItems(COLL.verses).some(v=>{const x=findRefs(v.ref)[0];return x&&sameVerse(x,r)&&nz(v.text)===nz(d[l].t)&&!pending.has('verses/'+v.id);})) draftWords(l);});
 }
 const verseLabel=r=>r.label.replace(/^Psalms /,'Psalm ');
 const sameVerse=(a,b)=>a.bi===b.bi&&a.ch===b.ch&&a.v===b.v&&(a.v2||0)===(b.v2||0);
@@ -4032,7 +4046,6 @@ function verseIdeas(k){
   const r=weekReading(k,m),topic=r.ti?r.ti.t.days.flatMap(d=>findRefs(d[0])):[],last=lastReading();
   let chs=r.chs&&r.chs.length?r.chs:topic.length?topic.map(x=>gIndex(x.bi,x.ch)):refChapters(r.text);
   if(!chs.length&&last) chs=last.chs;
-  Object.keys(verseDrafts()).forEach(l=>add(findRefs(l)[0]));
   const mine=activeItems(COLL.verses).sort((a,b)=>a.createdAt-b.createdAt).map(v=>({r:findRefs(v.ref)[0],t:nz(v.text)})).filter(x=>x.r&&x.r.v);
   const key=bi=>(window.KEY_VERSES&&window.KEY_VERSES[BOOKS[bi][0]]||'').split(' ').filter(Boolean).map(x=>findRefs(BOOKS[bi][0]+' '+x)[0]);
   const inWeek=x=>chs.includes(gIndex(x.bi,x.ch));
@@ -4052,7 +4065,7 @@ function verseIdeas(k){
 /* One verse for the week: one with words still being typed, then the one chosen, then the suggestion.
    The suggestion stays the same until the plan changes; it is remembered on this device only. */
 function weekVerse(k){
-  const ref=t=>findRefs(nz(t)).find(r=>r.v),d=verseDrafts(),held=ref(Object.keys(d).find(l=>d[l].w===k))||ref(S.garden['v_'+k]);
+  const ref=t=>findRefs(nz(t)).find(r=>r.v),d=verseDrafts(),held=Object.keys(d).filter(l=>d[l].w===k).map(ref).find(r=>r&&!nz(savedWords(r).text))||ref(S.garden['v_'+k]);
   if(held) return held;
   const plan=[readPath(),readPath()==='topics'?S.bible.topic:pathText(k),!!lastReading()].join('|'),was=window.DSL.settings.verseNow;
   if(was&&was.w===k&&was.plan===plan&&ref(was.v)) return ref(was.v);
@@ -4085,7 +4098,6 @@ function saveWords(r,text){
     st.items[item.id]=item;
     enqueue('verses',item.id,clone(item),{id:item.id,text:text,updatedAt:at});
   }else createItem('verses',{ref:verseLabel(r),text:text});
-  draftWords(verseLabel(r));
   VS.open=true;
   renderVerse(true);
 }
@@ -4097,8 +4109,11 @@ function renderVerse(force){
   const r=S.sel===todayKey()&&S.gardenReady&&S.bibleSeen&&S.weeksSeen?weekVerse(k):null;
   box.hidden=!r;
   if(!r){box.dataset.sig='';box.replaceChildren();return;}
-  const w=savedWords(r),label=verseLabel(r),ideas=VS.swap?verseIdeas(k).filter(x=>!sameVerse(x,r)).slice(0,6):[];
-  const sig=JSON.stringify([label,VS.open,VS.swap,w.text,!!w.item,ideas.map(x=>x.label)]);
+  settleDrafts();
+  const w=savedWords(r),label=verseLabel(r),d=verseDrafts(),mine=(d[label]||{}).t||'',ideas=VS.swap?verseIdeas(k).filter(x=>!sameVerse(x,r)).slice(0,6):[];
+  /* verses with words still to be saved stay within reach */
+  if(VS.swap) Object.keys(d).map(l=>findRefs(l)[0]).forEach(x=>{if(x&&!sameVerse(x,r)&&!ideas.some(y=>sameVerse(x,y))) ideas.push(x);});
+  const sig=JSON.stringify([label,VS.open,VS.swap,w.text,!!w.item,nz(w.text)?mine:'',ideas.map(x=>x.label)]);
   if(box.dataset.sig===sig&&!force) return;
   const a=document.activeElement;
   if(!force&&a&&box.contains(a)&&/^(TEXTAREA|INPUT)$/.test(a.tagName)) return;
@@ -4116,10 +4131,14 @@ function renderVerse(force){
     if(nz(w.text)){
       const why=w.item&&nz(w.item.why);
       fill(back,el('div',{class:'vwords'},richText(w.text)),why?el('p',{class:'hint',text:'Why it matters to me: '+gemText(why)}):null,
-        w.item?el('button',{type:'button',class:'notelink',onclick:()=>openTarget({coll:'verses',id:w.item.id})},'Open my notes on it'):el('p',{class:'hint',text:'From your daily text, '+fmtDay(parseKey(w.day))}));
+        w.item?el('button',{type:'button',class:'notelink',onclick:()=>openTarget({coll:'verses',id:w.item.id})},'Open my notes on it'):el('p',{class:'hint',text:'From your daily text, '+fmtDay(parseKey(w.day))}),
+        /* words typed here before these ones came from another device */
+        nz(mine)&&nz(mine)!==nz(w.text)?el('div',{class:'vmine'},el('p',{class:'hint',text:'You also typed this here. It is not in your Treasury yet.'}),richText(mine),
+          el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:()=>saveWords(r,mine.trim())},'Save it too'),
+            el('button',{type:'button',class:'notelink',onclick:()=>{draftWords(label);renderVerse(true);}},'Discard it'))):null);
     }else{
       const t=el('textarea',{id:'verseText',rows:3,placeholder:'Type or paste the verse'});
-      t.value=(verseDrafts()[label]||{}).t||'';
+      t.value=mine;
       t.addEventListener('input',()=>{draftWords(label,k,t.value);autoGrow(t);});
       fill(back,el('p',{class:'cardhint',text:'No words saved for this one yet. Open it in JW Library, then keep the words here for next time.'}),
         el('div',{class:'field'},el('label',{for:'verseText',text:'The words of '+label}),t),
@@ -5188,7 +5207,8 @@ function tickTopic(i,k){
   if(k) m[String(i)]=k; else delete m[String(i)];
   S.bible.topicDone=m;
   saveBible({topicDone:{[i]:k}});
-  noteReading(k?null:topicInfo().t.days[i][0]);
+  const ti=topicInfo();
+  noteReading(k||!ti?null:ti.t.days[i][0]);
 }
 /* k is the day that gets the credit: the open day on Today, the real today on Week */
 function markTopic(i,on,k){
