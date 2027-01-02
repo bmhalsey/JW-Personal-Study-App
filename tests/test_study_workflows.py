@@ -205,9 +205,11 @@ class StudyWorkflows(unittest.TestCase):
 
     def test_reading_by_topic_and_signed_out_groups(self):
         self.page.get_by_role('button', name='Week', exact=True).click()
+        self.page.locator('[data-stop="read"]').click()
+        self.page.get_by_text('My reading plan', exact=True).click()
         self.page.get_by_role('button', name='By topic', exact=True).click()
-        self.page.get_by_role('button', name='The last days', exact=True).click()
-        expect(self.page.locator('#planBox')).to_contain_text('2 Timothy 3:1-5')
+        self.page.locator('#wkPanel').get_by_role('button', name='The last days', exact=True).first.click()
+        expect(self.page.locator('.topiccard')).to_contain_text('2 Timothy 3:1-5')
         self.page.get_by_role('button', name='Today', exact=True).click()
         expect(self.page.locator('#weekHint')).to_contain_text('Reading by topic: The last days')
         self.page.locator('#toggle-bible').click()
@@ -215,7 +217,9 @@ class StudyWorkflows(unittest.TestCase):
         expect(self.page.locator('#progressText')).to_contain_text('1 of 3')
         self.page.reload(wait_until='networkidle')
         self.page.get_by_role('button', name='Week', exact=True).click()
-        expect(self.page.locator('.topiccard .cap')).to_have_text('The last days · 1 of 5 read')
+        self.page.locator('[data-stop="read"]').click()
+        expect(self.page.locator('.wktitle')).to_have_text('The last days')
+        expect(self.page.locator('.wkhint').first).to_contain_text('4 left')
         self.page.get_by_role('button', name='Groups', exact=True).click()
         expect(self.page.get_by_role('button', name='Sign in or create an account')).to_be_visible()
 

@@ -62,6 +62,12 @@ function rand(){
   a.forEach(x=>{s+=c[x%62];});
   return s;
 }
+/* a merge write adds to what is saved, inside each section too, the same way Firestore does it */
+function mergeParts(a,b){
+  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x),o=Object.assign({},a);
+  Object.keys(b||{}).forEach(k=>{o[k]=plain(b[k])&&plain(o[k])?mergeParts(o[k],b[k]):b[k];});
+  return o;
+}
 function collRef(path){
   return {
     doc(id){
@@ -70,7 +76,7 @@ function collRef(path){
       return {
         id:id,
         async set(v,opts){
-          if(opts&&opts.merge){let old={};try{old=JSON.parse(lsGet(PFX+p)||'{}')||{};}catch(e){}v=Object.assign({},old,v);}
+          if(opts&&opts.merge){let old={};try{old=JSON.parse(lsGet(PFX+p)||'{}')||{};}catch(e){}v=mergeParts(old,v);}
           lsSet(PFX+p,JSON.stringify(v));notify(path);
         },
         async delete(){lsDel(PFX+p);notify(path);},
@@ -218,7 +224,7 @@ function wrapRoot(root){
             outbox=readOutbox();
             const key=name+'/'+d.id,previous=outbox[key];
             let merge=!!(opts&&opts.merge)&&data!==null;
-            if(merge&&previous&&previous.data){data=Object.assign({},previous.data,data);merge=!!previous.merge;}
+            if(merge&&previous&&previous.data){data=mergeParts(previous.data,data);merge=!!previous.merge;}
             outbox[key]={coll:name,id:d.id,data,merge,revision:rand()};
             try{saveOutbox();}catch(e){if(previous) outbox[key]=previous;else delete outbox[key];throw e;}
             cloudError='';syncEvent();sendOutbox();
@@ -361,7 +367,7 @@ function sample(){
   return f;
 }
 
-window.DSL={
+window.DSL={mergeParts,
   settings:settings,
   saveSettings:saveSettings,
   connect:connect,

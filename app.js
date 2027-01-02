@@ -50,83 +50,76 @@ const TEXTPROPS=['ref','vtext','line','gems','summary','principle','reasons','no
 const WEEK_GOALS=['Complete the assigned reading','Identify what the passage teaches about Jehovah','Study one character, event, or question','Choose one personal application'];
 const WEEK_SUMMARY=[
   {prop:'story',label:'The story in my own words',multi:true,rows:5},
-  {prop:'jehovah',label:'What this taught me about Jehovah',multi:true,rows:5},
   {prop:'people',label:'Important people and their decisions',multi:true,rows:5},
   {prop:'connection',label:"How this connects to the Bible's overall message",multi:true},
   {prop:'keyRef',label:'Key scripture',hint:'For example, Genesis 3:15',link:true},
   {prop:'keyWhy',label:'Why it matters',multi:true},
-  {prop:'qResearched',label:'A question I researched',multi:true},
-  {prop:'application',label:'My personal application: what will I specifically do?',multi:true}
+  {prop:'qResearched',label:'A question I researched',multi:true}
 ];
 const FAM_ON=()=>window.DSL.settings.showFamily!==false;
 const PART_TYPES=['Bible reading','Starting a conversation','Following up','Making disciples','Explaining your beliefs','Talk','Other'];
 const nz=v=>String(v||'').trim();
 const lines=v=>nz(v).split('\n').filter(x=>x.trim()).length;
 const joinSum=(parts,empty)=>parts.filter(Boolean).join(' · ')||empty;
-/* Week page. Cards marked collapse fold up to a one-line summary; fields marked head stay
-   visible in the card's header. The two col groups become side-by-side columns on computers. */
+const has=(...ps)=>d=>ps.some(p=>d[p]===true||(typeof d[p]==='string'&&nz(d[p])));
+/* What the path on Week writes. These names have been in use since the first version where they
+   existed before (mwPrep is "Studied", famTake is the Family Worship note), so old weeks light up too. */
+const PATH_FIELDS=[
+  {prop:'myReading'},
+  {prop:'mwPrep',type:'check'},{prop:'mwReady',type:'check'},{prop:'mwAttend',type:'check'},{prop:'mwOff',type:'check'},
+  {prop:'wtPrep',type:'check'},{prop:'weReady',type:'check'},{prop:'weAttend',type:'check'},{prop:'weOff',type:'check'},
+  {prop:'family',type:'check'},
+  {prop:'mwNote',label:'Something I want to remember',multi:true},
+  {prop:'weNote',label:'Something I want to remember',multi:true},
+  {prop:'famTake',label:'Something I want to remember',multi:true},
+  {prop:'minNote',label:'A note (no names or addresses)',multi:true},
+  {prop:'jehovah',label:'What did you learn about Jehovah?',multi:true},
+  {prop:'application',label:'How will you apply it?',multi:true},
+  {prop:'lookNext',label:'What do you want to look into next?',multi:true}];
+/* "More for this week", folded up under the path. Fields marked old come from earlier versions of
+   this page: they stay hidden on weeks where they are empty and show, still editable, wherever
+   something was written in them. Nothing here may be removed without moving what it holds. */
 const WEEK_FIELDS=[
-  {type:'group',style:'card',id:'planCard',label:'My Bible reading',fields:[
-    {type:'slot',id:'pathPick'},
-    {prop:'myReading',label:'Reading for this week',hint:'For example, Genesis 12-17',showIf:()=>readPath()==='whole'},
-    {type:'slot',id:'planBox'}]},
-  {type:'slot',id:'weekTiles'},
-  {type:'group',style:'col',id:'colMain',fields:[
-    {type:'group',style:'card',collapse:true,gid:'mw',label:'Midweek meeting',note:'Our Christian Life and Ministry. Follow along in the Meeting Workbook.',
-      summary:d=>joinSum([nz(d.reading),d.mwGem&&'gem written',d.mwHasPart&&('assignment'+(d.mwPartType?': '+d.mwPartType.toLowerCase():'')),d.cbs&&'CBS '+cut(d.cbs,30),d.cbsComment&&'comment ready'],'Nothing written yet'),
-      fields:[
-      {prop:'mwPrep',type:'check',head:true,label:'Prepared'},
-      {prop:'mwAttend',type:'check',head:true,label:'Attended'},
-      {type:'group',style:'sub',label:"Treasures From God's Word",fields:[
-        {prop:'reading',label:'Meeting Workbook Bible reading',hint:'For example, Jeremiah 45-46'},
-        {type:'slot',id:'gemsList'},
-        {prop:'mwGem',label:'The spiritual gem I could share',multi:true}]},
-      {type:'group',style:'sub',label:'Apply Yourself to the Field Ministry',fields:[
-        {prop:'mwHasPart',type:'check',label:'I have an assignment this week'},
-        {type:'group',style:'plain',gid:'part',showIf:d=>!!d.mwHasPart,fields:[
-          {prop:'mwPartType',type:'select',label:'Assignment',options:[['','Choose one']].concat(PART_TYPES.map(x=>[x,x]))},
-          {type:'group',style:'row2',fields:[
-            {prop:'mwPoint',label:'Study point',hint:'Lesson number'},
-            {prop:'mwPartner',label:'Partner',hint:'First name'}]},
-          {prop:'mwPlan',label:'My plan',multi:true,hint:'Setting, opening question, scripture to use'},
-          {prop:'mwPracticed',type:'check',label:'Practiced with my partner'}]}]},
-      {type:'group',style:'sub',label:'Living as Christians',fields:[
-        {prop:'cbs',label:'Congregation Bible Study',hint:'Lesson or chapter'},
-        {prop:'cbsComment',label:'A comment I could give',multi:true,hint:'Paragraph number and the point in your own words'},
-        {prop:'lacNote',label:'Something I want to remember',multi:true}]}]},
-    {type:'group',style:'card',collapse:true,gid:'we',label:'Weekend meeting',
-      summary:d=>joinSum([d.talkTitle&&'Talk: '+cut(d.talkTitle,40),d.wtArticle&&'Watchtower: '+cut(d.wtArticle,40),d.wtMarked&&'answers marked',lines(d.wtComments)&&lines(d.wtComments)+' comment'+(lines(d.wtComments)===1?'':'s')+' ready'],'Nothing written yet'),
-      fields:[
-      {prop:'wtPrep',type:'check',head:true,label:'Prepared'},
-      {prop:'weAttend',type:'check',head:true,label:'Attended'},
-      {type:'group',style:'sub',label:'Public talk',fields:[
-        {prop:'talkTitle',label:'Title'},
-        {prop:'talkSpeaker',label:'Speaker and congregation',hint:'Optional'},
-        {prop:'talkPoints',label:'Main points and scriptures',multi:true}]},
-      {type:'group',style:'sub',label:'Watchtower Study',fields:[
-        {prop:'wtArticle',label:'Article',hint:'Title or theme scripture'},
-        {prop:'wtMarked',type:'check',label:'Read it and marked the answers'},
-        {prop:'wtComments',label:'Comments I could give',multi:true,hint:'One per line, starting with the paragraph number'},
-        {prop:'wtTake',label:"What I'll take from it",multi:true}]}]},
-    {type:'slot',id:'meetLink'}]},
-  {type:'group',style:'col',id:'colSide',fields:[
-    {type:'slot',id:'ministryForm'},
-    {type:'group',style:'card',collapse:true,gid:'fam',label:'Family Worship',showIf:FAM_ON,
-      summary:d=>joinSum([d.famTopic&&cut(d.famTopic,50),d.famNext&&'next week planned'],'Not yet this week'),
-      fields:[
-      {prop:'family',type:'check',head:true,label:'Had it this week'},
-      {prop:'famTopic',label:'What we studied',hint:'A Bible account, a video, a project'},
-      {prop:'famTake',label:'What we took away',multi:true},
-      {prop:'famNext',label:'Idea for next week'}]},
-    {type:'group',style:'card',collapse:true,gid:'rev',label:'Weekly review',
-      summary:d=>{const g=[0,1,2,3].filter(i=>d['g'+i]).length;return joinSum([g+' of 4 goals',WEEK_SUMMARY.some(f=>nz(d[f.prop]))&&'summary started',nz(d.reviewAns)&&'review answered'],'');},
-      fields:
-      [{type:'head',label:'Weekly goals'}]
-      .concat(WEEK_GOALS.map((g,i)=>({prop:'g'+i,type:'check',label:g})))
-      .concat([{type:'slot',id:'weekLog'},{type:'head',label:'Weekly summary'}])
-      .concat(WEEK_SUMMARY)
-      .concat([{type:'head',label:'Review questions'},{type:'slot',id:'weekReview'},{prop:'reviewAns',label:'My answers',multi:true,rows:4}])}]}
+  {type:'group',style:'card',collapse:true,gid:'mw',label:'Workbook reading and assignment',note:'Our Christian Life and Ministry. Follow along in the Meeting Workbook.',
+    summary:d=>joinSum([nz(d.reading),d.mwHasPart&&('assignment'+(d.mwPartType?': '+d.mwPartType.toLowerCase():'')),has('mwGem','cbs','cbsComment','lacNote')(d)&&'notes'],'Nothing written yet'),
+    fields:[
+    {prop:'reading',label:'Meeting Workbook Bible reading',hint:'For example, Jeremiah 45-46'},
+    {prop:'mwHasPart',type:'check',label:'I have an assignment this week'},
+    {type:'group',style:'plain',gid:'part',showIf:d=>!!d.mwHasPart,fields:[
+      {prop:'mwPartType',type:'select',label:'Assignment',options:[['','Choose one']].concat(PART_TYPES.map(x=>[x,x]))},
+      {type:'group',style:'row2',fields:[
+        {prop:'mwPoint',label:'Study point',hint:'Lesson number'},
+        {prop:'mwPartner',label:'Partner',hint:'First name'}]},
+      {prop:'mwPlan',label:'My plan',multi:true,hint:'Setting, opening question, scripture to use'},
+      {prop:'mwPracticed',type:'check',label:'Practiced with my partner'}]},
+    {prop:'mwGem',label:'The spiritual gem I could share',multi:true,old:true},
+    {prop:'cbs',label:'Congregation Bible Study',old:true},
+    {prop:'cbsComment',label:'A comment I could give',multi:true,old:true},
+    {prop:'lacNote',label:'Something I want to remember',multi:true,old:true}]},
+  {type:'group',style:'card',collapse:true,gid:'we',label:'Public talk',
+    summary:d=>joinSum([d.talkTitle&&cut(d.talkTitle,50),has('wtArticle','wtMarked','wtComments','wtTake')(d)&&'Watchtower notes'],'Nothing written yet'),
+    fields:[
+    {prop:'talkTitle',label:'Title'},
+    {prop:'talkSpeaker',label:'Speaker and congregation',hint:'Optional'},
+    {prop:'talkPoints',label:'Main points and scriptures',multi:true},
+    {prop:'wtArticle',label:'Watchtower Study article',old:true},
+    {prop:'wtMarked',type:'check',label:'Read it and marked the answers',old:true},
+    {prop:'wtComments',label:'Comments I could give',multi:true,old:true},
+    {prop:'wtTake',label:"What I'll take from it",multi:true,old:true}]},
+  {type:'slot',id:'ministryForm'},
+  {type:'group',style:'card',collapse:true,gid:'rev',label:'Questions about my week',
+    summary:d=>joinSum([nz(d.reviewQs)&&'questions ready',nz(d.reviewAns)&&'answered'],'Three questions from your own notes'),
+    fields:[{type:'slot',id:'weekReview'},{prop:'reviewAns',label:'My answers',multi:true,rows:4}]},
+  {type:'group',style:'card',collapse:true,gid:'old',label:'Earlier weekly notes',note:'From the boxes this page used to have. They show only on weeks where you wrote in them.',
+    showIf:has('famTopic','famNext','g0','g1','g2','g3','story','people','connection','keyRef','keyWhy','qResearched'),
+    summary:d=>joinSum([has('famTopic','famNext')(d)&&'Family Worship',WEEK_SUMMARY.some(f=>nz(d[f.prop]))&&'weekly summary',[0,1,2,3].some(i=>d['g'+i])&&'goals'],''),
+    fields:[{prop:'famTopic',label:'Family Worship: what we studied',old:true},{prop:'famNext',label:'Family Worship: idea for next week',old:true}]
+      .concat(WEEK_GOALS.map((g,i)=>({prop:'g'+i,type:'check',label:g,old:true})))
+      .concat(WEEK_SUMMARY.map(f=>Object.assign({old:true},f)))},
+  {type:'slot',id:'meetLink'}
 ];
+/* the boxes that live under "More for this week", to open it when something is in there */
+const weekHasMore=d=>!!d&&WEEK_FLAT.some(f=>!PATH_FIELDS.some(x=>x.prop===f.prop)&&(d[f.prop]===true||nz(d[f.prop])));
 const MIN_FIELDS=[{type:'group',style:'card',collapse:true,gid:'min',label:'Ministry this month',titleId:'minTitle',note:'What you need for your monthly report.',
   summary:d=>joinSum([d.shared&&'shared',nz(d.studies)&&nz(d.studies)+' Bible stud'+(nz(d.studies)==='1'?'y':'ies'),nz(d.hours)&&nz(d.hours)+' hours',lines(d.followups)&&lines(d.followups)+' follow-up'+(lines(d.followups)===1?'':'s'),d.reported&&'report in'],'Nothing yet'),
   fields:[
@@ -165,7 +158,7 @@ function flatFields(fs){
   fs.forEach(f=>{if(f.type==='group') o.push(...flatFields(f.fields)); else if(f.prop) o.push(f);});
   return o;
 }
-const WEEK_FLAT=flatFields(WEEK_FIELDS);
+const WEEK_FLAT=flatFields(WEEK_FIELDS).concat(PATH_FIELDS);
 const MIN_FLAT=flatFields(MIN_FIELDS);
 const MONTH_FIELDS=[
   {prop:'wentWell',label:'What went well',multi:true},
@@ -286,6 +279,8 @@ function el(tag,props,...kids){
   }
   return n;
 }
+/* fills a box, leaving out anything that is not there (the browser would print the word "null") */
+function fill(box,...kids){box.replaceChildren(...kids.flat().filter(x=>x!=null&&x!==false&&x!==''));return box;}
 function svg(html){const t=document.createElement('template');t.innerHTML=html.trim();return t.content.firstChild;}
 const ICON_CHECK='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_LEFT='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -348,10 +343,8 @@ function mkGroup(f,idPrefix,onChange){
       headKids.length?el('div',{class:'wcard-checks'},headKids):null,
       body);
   }
-  if(f.style==='col') return el('div',{class:'wcol',id:gid},kids);
   if(f.style==='card') return el('section',{class:'wcard',id:gid},
     el('h3',{class:'wcard-h',id:f.titleId||null,text:f.label}),f.note?el('p',{class:'hint',text:f.note}):null,kids);
-  if(f.style==='sub') return el('div',{class:'part',id:gid},el('p',{class:'ph',text:f.label}),kids);
   if(f.style==='row2') return el('div',{class:'row2',id:gid},kids);
   if(f.style==='plain') return el('div',{class:'plainbox',id:gid},kids);
   if(f.style==='grp') return el('div',{class:'grp',id:gid,role:'group','aria-label':f.label},el('p',{class:'boxlabel','aria-hidden':'true',text:f.label}),kids);
@@ -392,6 +385,14 @@ function autoGrow(t,exact){
   t.style.height=Math.min(t.scrollHeight+2,1200)+'px';
   if(window.scrollY!==y) window.scrollTo(0,y);
 }
+/* What is typed is in the draft at once, so a box that differs is out of date, even the one with
+   the cursor in it. Leaving it would put old words back over another device's at the next key. */
+function setBox(i,v){
+  if(i.value===v) return;
+  const at=i===document.activeElement&&/^(text|search|textarea)$/.test(i.type)?[i.selectionStart,i.selectionEnd,i.value.length]:null;
+  i.value=v;
+  if(at) try{at[0]===at[2]?i.setSelectionRange(v.length,v.length):i.setSelectionRange(at[0],at[1]);}catch(e){}
+}
 function paintControl(f,idPrefix,value,force,data){
   const d=data||{};
   if(f.type==='group'){
@@ -404,9 +405,10 @@ function paintControl(f,idPrefix,value,force,data){
   if(f.showIf){const w=document.getElementById(idPrefix+'-w-'+f.prop);if(w) w.hidden=!f.showIf(d);}
   const i=document.getElementById(idPrefix+'-'+f.prop);
   if(!i) return;
+  if(f.old){const w=document.getElementById(idPrefix+'-w-'+f.prop);if(w&&i!==document.activeElement) w.hidden=!(f.type==='check'?value:nz(value));}
   if(f.type==='check'){i.checked=!!value;return;}
   const v=String(value==null?'':value);
-  if((force||i!==document.activeElement)&&i.value!==v) i.value=v;
+  setBox(i,v);
   if(i.tagName==='TEXTAREA') autoGrow(i,i!==document.activeElement);
   if(f.link){const a=document.getElementById(idPrefix+'-'+f.prop+'-link');if(a) refLink(a,i.value);}
   if(f.multi&&!f.noChips){const c=document.getElementById(idPrefix+'-'+f.prop+'-refs');if(c) refChips(c,i.value);}
@@ -534,12 +536,11 @@ function normQuiz(v,id){
 
 /* ---------- state and saving ---------- */
 const S={root:null,connecting:true,days:{},quizzes:{},sel:todayKey(),weekSel:mondayOf(todayKey()),monthSel:monthOf(new Date()),
-  tab:'today',lib:'shelf',rev:'overview',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},rounds:0,updatedAt:0},mode:'local'};
+  tab:'today',lib:'shelf',rev:'overview',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},rounds:0,updatedAt:0},garden:{updatedAt:0},mode:'local'};
 let draft=normDay(null,S.sel);
 let expanded=new Set();
 const moreOpen=new Set();
 let lastToday=todayKey();
-let weekFillMsg='';
 
 const pending=new Map();
 let writing=false;
@@ -550,13 +551,14 @@ function setStatus(text,mode){
   $('statusText').textContent=text;
   if($('writingStatus')) $('writingStatus').textContent=text;
   $('status').classList.toggle('err',mode==='err'||mode==='retry');
+  $('status').classList.toggle('calm',/^(Saved|Synced|Saving|Loading)/.test(text));
   $('retry').hidden=mode!=='retry';
 }
 /* payload is the whole record (used on this device); write, when given, is just the parts
    that changed, merged into the saved copy so another device's changes are kept */
 function enqueue(coll,id,payload,write){
   const key=coll+'/'+id,prev=pending.get(key);
-  if(write&&prev) write=prev.write?Object.assign({},prev.write,write):null;
+  if(write&&prev) write=prev.write?window.DSL.mergeParts(prev.write,write):null;
   pending.set(key,{coll:coll,id:id,payload:payload,write:write||null});
   pump();
 }
@@ -585,7 +587,7 @@ async function pump(){
     }
   }finally{
     writing=false;
-    if(!pending.size)updateSyncStatus();
+    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();fillLater();}
   }
 }
 function newId(coll){
@@ -1065,7 +1067,7 @@ function scriptureEntries(){
     const title=st.cfg.row(it).title;
     add(st.cfg.search(it),{coll:st.cfg.coll,id:it.id},st.cfg.key==='verses'?'Treasury':st.cfg.plural,title,it.updatedAt,st.cfg.key==='verses');
   }));
-  Object.entries(WK.map).forEach(([k,w])=>add(WEEK_FLAT.filter(f=>f.type!=='check').map(f=>w[f.prop]).join('\n'),{coll:'weeks',id:k},'Week',fmtShort(parseKey(k))+' – '+fmtShort(addDays(parseKey(k),6)),parseKey(k).getTime()));
+  Object.entries(WK.map).forEach(([k,w])=>WEEK_FLAT.filter(f=>f.type!=='check'&&w[f.prop]).forEach(f=>add(w[f.prop],{coll:'weeks',id:k,prop:f.prop},'Week',fmtShort(parseKey(k))+' – '+fmtShort(addDays(parseKey(k),6)),parseKey(k).getTime())));
   return out;
 }
 const SX={book:null,chapter:null,sec:'ot',q:''};
@@ -1157,13 +1159,24 @@ function makeDocForm(key,coll,fields,norm){
     clearTimeout(st.timer);
     st.timer=setTimeout(st.commit,700);
   };
+  /* Only the boxes that changed are sent, so writing on the phone never blanks what was written
+     on the computer, or what had not finished loading yet. */
+  st.changed=function(){
+    const o={};
+    Object.keys(st.draft).forEach(p=>{if(JSON.stringify(st.draft[p])!==JSON.stringify(st.base[p])) o[p]=st.draft[p];});
+    return o;
+  };
   st.commit=function(){
     if(st.timer===null) return;
     clearTimeout(st.timer);st.timer=null;
     if(!st.draft) return;
-    const p=clone(st.draft);
-    st.map[p.id||p.start||p.month]=p;
-    enqueue(coll,st.id,p);
+    const write=st.changed(),p=clone(st.draft);
+    delete write.updatedAt;
+    st.base=clone(p);
+    if(!Object.keys(write).length){updateSyncStatus();return;}
+    write[coll==='weeks'?'start':'month']=st.id;write.updatedAt=p.updatedAt;
+    st.map[st.id]=p;
+    enqueue(coll,st.id,p,write);
   };
   st.paint=function(force){
     if(!st.draft) return;
@@ -1176,25 +1189,34 @@ function makeDocForm(key,coll,fields,norm){
     const r=pend?pend.payload:st.map[id];
     st.id=id;
     st.draft=r?norm(clone(r),id):norm(null,id);
+    st.base=clone(st.draft);
     st.paint(true);
   };
+  /* newer notes arrived (another device, or still loading): keep what is being typed here and
+     take everything else */
   st.sync=function(){
-    if(!st.draft||st.timer!==null||writing||pending.has(coll+'/'+st.id)) return;
+    if(!st.draft||writing||pending.has(coll+'/'+st.id)) return;
     const r=st.map[st.id];
-    if(r&&r.updatedAt>st.draft.updatedAt){st.draft=norm(clone(r),st.id);st.paint(false);}
+    if(!r) return;
+    const mine=st.timer!==null?st.changed():{},base=norm(clone(r),st.id),next=Object.assign(clone(base),mine);
+    const same=JSON.stringify(Object.assign({},next,{updatedAt:0}))===JSON.stringify(Object.assign({},st.draft,{updatedAt:0}));
+    st.base=base;
+    if(same) return;
+    st.draft=next;
+    st.paint(false);
   };
   return st;
 }
 const WK=makeDocForm('week','weeks',WEEK_FIELDS,normWeek);
-WK.onPaint=()=>{renderWeekReview();renderPlanBox();renderWeekTiles();};
+WK.onPaint=()=>{renderWeekReview();renderPath();};
 WK.onField=p=>{
-  if(p==='myReading') renderPlanBox();
-  if(p==='reading'){renderPlanBox();try{if(window.SLG) window.SLG.shareWeekly(WK.draft.start,nz(WK.draft.reading));}catch(e){}}
+  renderPath();
+  if(p==='reading') shareReading();
 };
+function shareReading(){try{if(window.SLG) window.SLG.shareWeekly(WK.draft.start,nz(WK.draft.reading));}catch(e){}}
 const MO=makeDocForm('month','months',MONTH_FIELDS,normMonth);
 const MIN=makeDocForm('min','ministry',MIN_FIELDS,normMin);
 const minMonth=()=>monthOf(parseKey(S.weekSel));
-MIN.onPaint=()=>renderWeekTiles();
 
 /* ---------- streaks ---------- */
 function eff(){const m=Object.assign({},S.days);m[draft.date]=draft;return m;}
@@ -1232,8 +1254,8 @@ function touchDay(){
   clearTimeout(dayTimer);
   dayTimer=setTimeout(commitDay,700);
 }
-/* Each day is saved section by section: only the sections you changed are sent, so writing
-   Bible reading on the phone and Daily text on the computer on the same day both survive. */
+/* Each day is saved box by box: only the boxes you changed are sent, so writing on the phone and
+   on the computer on the same day both survive, and so does anything that had not loaded yet. */
 let dayBase=null;
 function commitDay(){
   if(dayTimer===null) return;
@@ -1241,9 +1263,13 @@ function commitDay(){
   const full=clone(draft),base=dayBase&&dayBase.date===draft.date?dayBase:normDay(null,draft.date);
   const write={date:full.date,updatedAt:full.updatedAt};
   let changed=0;
-  HABITS.forEach(hb=>{if(!base||JSON.stringify(base[hb.key])!==JSON.stringify(full[hb.key])){write[hb.key]=full[hb.key];changed++;}});
+  HABITS.forEach(hb=>{const was=base[hb.key]||{},now=full[hb.key];
+    Object.keys(now).forEach(p=>{if(JSON.stringify(was[p])!==JSON.stringify(now[p])){(write[hb.key]=write[hb.key]||{})[p]=now[p];changed++;}});});
   dayBase=clone(full);
   if(!changed) return;
+  /* kept here too: with no connection nothing else would show it again after switching days */
+  if(!dayKnown(full.date)) dayGuess.add(full.date);
+  S.days[full.date]=clone(full);
   enqueue('days',draft.date,full,write);
   try{if(window.SLG) window.SLG.dayChanged(full);}catch(e){}
 }
@@ -1263,7 +1289,7 @@ function buildHabits(){
   HABITS.forEach(hb=>{
     const k=hb.key;
     const check=el('button',{type:'button',class:'check',role:'checkbox','aria-checked':'false','aria-label':hb.label+' done',id:'check-'+k,
-      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible'&&draft[k].done){if(!draft.bible.ref.trim()){const pl=todayPlan(draft.date);if(pl&&pl.today) draft.bible.ref=pl.today;}markReadQuiet(draft.bible.ref);}touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
+      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible'&&draft[k].done){fillPlanRef();markReadQuiet(draft.bible.ref);}touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
     const sum=el('p',{class:'habit-sum',id:'sum-'+k});
     const write=hb.writer?el('button',{type:'button',class:'btn ghost',id:'write-'+k,onclick:()=>openWriting({kind:'day',habit:k})},'Write'):null;
     const tg=el('button',{type:'button',class:'toggle',id:'toggle-'+k,'aria-expanded':'false','aria-controls':'body-'+k,
@@ -1431,7 +1457,7 @@ function renderProgress(){
 /* the band's title: the date on Today, the section's name everywhere else */
 function paintTitle(){
   $('pageTitle').textContent=S.tab==='today'?parseKey(S.sel).toLocaleDateString(undefined,{weekday:'long',month:WIDE.matches?'long':'short',day:'numeric'})
-    :{week:'Week',groups:'Groups',library:'Library',review:'Progress',settings:'Settings'}[S.tab];
+    :{week:S.weekMode==='garden'?'My garden':'Week',groups:'Groups',library:'Library',review:'Progress',settings:'Settings'}[S.tab];
   const h=$('pageTitle');
   if(S.tab==='today'&&h.scrollWidth>h.clientWidth) h.textContent=parseKey(S.sel).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
 }
@@ -1470,14 +1496,26 @@ function goTo(k){
   paintHabits(true);
   renderToday();
 }
+/* Newer notes for the open day arrived: take them all, then put back only the boxes still being
+   typed in here. Each section stays the same object, so an open editor keeps pointing at it. */
 function syncDraft(){
-  if(dayTimer!==null||writing||pending.has('days/'+draft.date)) return;
+  if(writing||pending.has('days/'+draft.date)) return false;
   const r=S.days[draft.date];
-  if(r&&r.updatedAt>draft.updatedAt){
-    draft=normDay(clone(r),draft.date);
-    dayBase=clone(draft);
+  if(!r) return false;
+  const base=normDay(clone(r),draft.date),was=dayBase&&dayBase.date===draft.date?dayBase:normDay(null,draft.date);
+  let moved=false;
+  HABITS.forEach(hb=>{const k=hb.key,d=draft[k];
+    Object.keys(base[k]).forEach(p=>{
+      const mine=dayTimer!==null&&JSON.stringify(d[p])!==JSON.stringify(was[k][p]);
+      if(!mine&&JSON.stringify(d[p])!==JSON.stringify(base[k][p])){d[p]=clone(base[k][p]);moved=true;}
+    });});
+  draft.updatedAt=Math.max(draft.updatedAt,base.updatedAt);
+  dayBase=base;
+  if(moved){
     paintHabits(false);
+    if(writingSession&&writingSession.refresh) writingSession.refresh();
   }
+  return moved;
 }
 function openDay(k){setTab('today');goTo(k);window.scrollTo(0,0);}
 
@@ -1485,27 +1523,609 @@ function openDay(k){setTab('today');goTo(k);window.scrollTo(0,0);}
 function dotsEl(day){
   return el('span',{class:'dots'},HABITS.map(hb=>el('span',{class:'dot'+(day[hb.key].done?' on':'')},el('span',{class:'sr',text:hb.label+(day[hb.key].done?' done':' not done')}))));
 }
-/* ---------- week: month at a glance ---------- */
-function setupMonthGlance(){
+/* ---------- week: a path toward sunrise (Proverbs 4:18) ----------
+   The picture (scenes.js) is drawn once and then only its light changes, so ticks feel smooth.
+   The panel under it shows one stop at a time and is redrawn only when something in it changed,
+   never while a box in it is being typed in. */
+const FLOWER_ICON='<svg viewBox="-12 -12 24 24" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cy="-5.500" r="4.300"/><circle cx="5.200" cy="-1.700" r="4.300"/><circle cx="3.200" cy="4.400" r="4.300"/><circle cx="-3.200" cy="4.400" r="4.300"/><circle cx="-5.200" cy="-1.700" r="4.300"/></g><circle r="3.400" fill="#855006"/></svg>';
+const WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const STOP_NAME={text:'Daily text',read:'Bible reading',mw:'Midweek',we:'Weekend',fam:'Family Worship',min:'Ministry'};
+const STOP_TITLE=Object.assign({},STOP_NAME,{mw:'Midweek meeting',we:'Weekend meeting',look:'Look back on your week'});
+const DAY_STOPS=['mw','fam','min','we'];
+const NOTE_OF={mw:'mwNote',we:'weNote',fam:'famTake',min:'minNote'};
+const LOOK=['jehovah','application','lookNext'];
+const nextWeekKey=(k,n)=>keyOf(addDays(parseKey(k),7*(n==null?1:n)));
+/* the garden's own small record: chosen days, readings finished and weeks that are in flower */
+function normGarden(v){
+  const o={updatedAt:Number(v&&v.updatedAt)||0};
+  Object.keys(v||{}).forEach(k=>{
+    if(/^[rw]_\d{4}-\d\d-\d\d$/.test(k)) o[k]=String(v[k]||'').slice(0,300);
+    else if(/^day_(mw|we|fam|min)$/.test(k)) o[k]=/^[0-6]$/.test(String(v[k]))?Number(v[k]):'';
+    else if(k==='seen') o.seen=Number(v[k])||0;
+  });
+  return o;
+}
+/* only the changed parts are sent, so two devices add to the same garden */
+function saveGarden(patch){
+  const at=Date.now();
+  S.garden=normGarden(Object.assign({},S.garden,patch,{updatedAt:at}));
+  enqueue('progress','garden',clone(S.garden),Object.assign({},patch,{updatedAt:at}));
+}
+function onGarden(snap){
+  const d=snap.docs.find(x=>x.id==='garden');
+  let v=Object.assign({},d?d.data():{});
+  window.DSL.outbox().filter(x=>x.coll==='progress'&&x.id==='garden'&&x.data).forEach(x=>{v=x.merge?Object.assign(v,x.data):Object.assign({},x.data);});
+  const p=pending.get('progress/garden');
+  if(p&&p.payload) v=Object.assign(v,p.write||p.payload);
+  S.garden=normGarden(v);
+}
+const dayFor=key=>{const d=S.garden['day_'+key];return typeof d==='number'?d:null;};
+function stopKeys(){
+  const guess={mw:2.5,fam:3.5,min:5.5,we:6.5},at=k=>{const d=dayFor(k);return d==null?guess[k]:d;};
+  const fam=FAM_ON()||nz((weekDoc(S.weekSel)||{}).famTake);
+  return ['text','read'].concat(DAY_STOPS.filter(k=>k!=='fam'||fam).sort((a,b)=>at(a)-at(b)||DAY_STOPS.indexOf(a)-DAY_STOPS.indexOf(b)));
+}
+/* "Genesis 1-3; Exodus 2" from a list of chapters in any order */
+function listLabel(gs){
+  const a=Array.from(new Set(gs)).sort((x,y)=>x-y),out=[];
+  for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1) j++;out.push(rangeLabel(a[i],a[j]));i=j+1;}
+  return out.join('; ');
+}
+/* the reading for a week and how far along it is. Finishing is remembered (r_ in the garden's
+   record), so starting a new read-through or topic does not undo a week already finished. */
+function weekReading(k,m){
+  const cur=mondayOf(todayKey()),w=weekDoc(k)||{},rec=nz(S.garden['r_'+k]);
+  if(readPath()==='topics'&&k>=cur){
+    const ti=topicInfo();
+    if(!ti||k>cur) return {kind:'topic',rows:[],n:0,of:0,text:'',done:!!rec};
+    const rows=ti.t.days.map((d,i)=>i).filter(i=>!ti.done.has(i)||ti.on[i]>=k),n=rows.filter(i=>ti.done.has(i)).length;
+    return {kind:'topic',ti:ti,rows:rows,n:n,of:rows.length,text:ti.t.days.map(d=>d[0]).join('; '),done:(!!n&&n===rows.length)||!!rec,rec:rec};
+  }
+  const all=t=>{const c=refChapters(t);return c.length>0&&c.every(isRead);};
+  const text=pathText(k)||(k<cur?nz(w.myReading):''),chs=refChapters(text);
+  if(chs.length){
+    const n=chs.filter(isRead).length;
+    return {kind:'ch',chs:chs,n:n,of:chs.length,text:text,done:n===chs.length||!!rec||(k<cur&&(all(w.myReading)||all(w.reading))),rec:rec};
+  }
+  /* nothing planned: reading on five days is a week of reading too */
+  const days=weekDays(k).filter(d=>m[d]&&m[d].bible.done),refs=days.map(d=>nz(m[d].bible.ref)).filter(Boolean);
+  return {kind:'days',n:days.length,of:5,text:rec||listLabel(refs.flatMap(refChapters)),typed:text,done:days.length>=5||!!rec||(k<cur&&all(w.reading)),rec:rec};
+}
+const weekDays=k=>[0,1,2,3,4,5,6].map(i=>keyOf(addDays(parseKey(k),i)));
+function weekState(k,m){
+  m=m||eff();
+  const w=weekDoc(k)||{},r=weekReading(k,m),tx=weekDays(k).filter(d=>m[d]&&m[d].text.done).length;
+  const meet=(a,b,off)=>off?1:(a?.5:0)+(b?.5:0);
+  const p={text:Math.min(1,tx/5),read:r.done?1:r.of?Math.min(1,r.n/r.of):0,mw:meet(w.mwPrep,w.mwReady,w.mwOff),we:meet(w.wtPrep,w.weReady,w.weOff),fam:w.family?1:0,min:w.ministry?1:0};
+  return {k:k,w:w,read:r,tx:tx,p:p,good:r.done&&tx>=5&&!!(w.mwPrep||w.mwOff)&&!!(w.wtPrep||w.weOff)};
+}
+/* Every week in flower, oldest first. Once a past week is in the garden it stays there. */
+function goodWeeks(){
+  const cur=mondayOf(todayKey()),m=eff(),set=new Set();
+  Object.keys(S.garden).forEach(k=>{if(k.indexOf('w_')===0&&S.garden[k]) set.add(k.slice(2));});
+  Object.keys(WK.map).concat(WK.draft?[WK.draft.start]:[],cur).forEach(k=>{if(k<=cur&&!set.has(k)&&weekState(k,m).good) set.add(k);});
+  return Array.from(set).sort();
+}
+let gardenTimer=null;
+function gardenSoon(){
+  clearTimeout(gardenTimer);
+  gardenTimer=setTimeout(()=>{
+    if(!allLoaded()) return;
+    const cur=mondayOf(todayKey()),m=eff(),patch={};
+    /* a week you are still looking at waits until you leave it, so a slip of the finger can be undone */
+    const open=S.tab==='week'&&(S.weekMode||'week')==='week'?S.weekSel:'';
+    goodWeeks().forEach(k=>{if(k<cur&&k!==open&&!S.garden['w_'+k]) patch['w_'+k]=weekState(k,m).read.text||'-';});
+    if(Object.keys(patch).length) saveGarden(patch);
+  },600);
+}
+/* Called after a chapter is ticked anywhere: remembers this week's finished reading, whatever is
+   planned next. gone is what was just unticked; only unticking part of that reading undoes it. */
+function noteReading(gone){
+  const k=mondayOf(todayKey()),r=weekReading(k,eff()),rec=nz(S.garden['r_'+k]);
+  if(gone){
+    const had=refChapters(rec);
+    if(rec&&(typeof gone==='string'?rec.split('; ').includes(gone):gone.some(g=>had.includes(g)))) saveGarden({['r_'+k]:''});
+  }else if(!rec&&r.kind!=='days'&&r.of&&r.n===r.of) saveGarden({['r_'+k]:r.text});
+}
+/* Tick something on any day without opening it. Only the boxes in patch are sent, so it can never
+   cover up notes. Before the saved day has arrived only the tick itself is sent. */
+const dayGuess=new Set();
+const dayKnown=k=>S.fresh||(!!S.days[k]&&!dayGuess.has(k));
+function setDay(k,habit,patch){
+  const known=dayKnown(k);
+  if(!known) patch={done:!!patch.done};
+  if(k===draft.date){
+    Object.assign(draft[habit],patch);
+    if(habit==='text'&&patch.done) fillDtScripture();
+    touchDay();paintHabits();renderProgress();renderStreaks();
+    return true;
+  }
+  const pend=pending.get('days/'+k),full=normDay(clone((pend&&pend.payload)||S.days[k]||{}),k);
+  Object.assign(full[habit],patch);full.updatedAt=Date.now();
+  S.days[k]=full;if(!known) dayGuess.add(k);
+  enqueue('days',k,clone(full),{date:k,updatedAt:full.updatedAt,[habit]:clone(patch)});
+  try{if(known&&window.SLG) window.SLG.dayChanged(clone(full));}catch(e){}
+  renderStreaks();
+  return true;
+}
+/* ticking a chapter on Week also counts as today's Bible reading, and names what was read */
+function tickChapter(g,on){
+  if(!bibleReady()) return;
+  setChapter(g,on);saveBible();noteReading(on?null:[g]);
+  const t=todayKey(),day=eff()[t],b=day?day.bible:null;
+  /* a plain list of chapters that were all ticked is one this made, or could have */
+  let chs=b?refChapters(b.ref):[];
+  const mine=!!chs.length&&b.ref===listLabel(chs)&&chs.every(x=>x===g||isRead(x));
+  if(!mine) chs=[];
+  if(S.weekSel===mondayOf(t)){
+    if(on&&(!b||!nz(b.ref)||mine)) setDay(t,'bible',{done:true,ref:listLabel(chs.concat(g))});
+    else if(on&&!b.done) setDay(t,'bible',{done:true});
+    else if(!on&&mine&&chs.includes(g)){chs=chs.filter(x=>x!==g);setDay(t,'bible',{done:chs.length>0||HPROPS.some(p=>p!=='ref'&&!!b[p]),ref:listLabel(chs)});}
+  }
+  renderTodayChapters();renderToday();
+  weekChanged();
+}
+function weekChanged(){renderPath();gardenSoon();}
+
+/* ---------- drawing the path ---------- */
+function setupWeek(){
   const view=$('view-week');
-  const seg=el('div',{class:'seg2',role:'group','aria-label':'Show'},
+  const seg=el('div',{class:'seg2',id:'weekSeg',role:'group','aria-label':'Show',hidden:true},
     el('button',{type:'button',id:'wm-week','aria-pressed':'true',onclick:()=>setWeekMode('week')},'Week'),
     el('button',{type:'button',id:'wm-month','aria-pressed':'false',onclick:()=>setWeekMode('month')},'Month'));
-  const box=el('div',{class:'view',id:'monthGlance',hidden:true});
   view.prepend(seg);
-  view.append(box);
+  view.append(el('div',{id:'gardenView',class:'wkpath',hidden:true}),el('div',{class:'view',id:'monthGlance',hidden:true}));
+  $('wkPanel').addEventListener('focusout',()=>{if(S.panelStale) setTimeout(renderPath,250);});
+  $('weekMore').addEventListener('toggle',()=>{S.moreOpen=$('weekMore').open;if(S.moreOpen) $('weekForm').querySelectorAll('textarea').forEach(t=>autoGrow(t,true));});
 }
 function setWeekMode(m){
   S.weekMode=m;
+  document.body.dataset.week=m;
   if(m==='month'&&!S.glanceMonth) S.glanceMonth=monthOf(parseKey(S.weekSel));
+  paintTitle();
   renderWeek();
+  gardenSoon();
+  window.scrollTo(0,0);
 }
+function openGarden(){S.weekMode='garden';setTab('week');window.scrollTo(0,0);}
+/* opens Week at one stop; k is another week's Monday */
+function openStop(stop,k){
+  S.weekMode='week';S.weekSel=k||mondayOf(todayKey());
+  setTab('week');
+  S.stop=stop;if(stop==='read') S.planOpen=true;
+  renderPath();
+  $('wkPanel').scrollIntoView({block:'nearest'});
+}
+function openMinistry(month){
+  S.weekMode='week';S.weekSel=mondayOf(month+'-07');S.moreOpen=true;
+  setTab('week');
+  openCard('df-min-c-min');
+}
+function openCard(key){
+  S.moreOpen=true;$('weekMore').open=true;
+  toggleCard(key,true);
+  const b=document.getElementById(key+'-body');
+  if(b) b.parentNode.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});
+}
+/* the one gold label: what is due today, else the next thing still open */
+function nowStop(st){
+  const t=todayKey(),cur=mondayOf(t);
+  if(st.k!==cur) return null;
+  const di=(new Date().getDay()+6)%7,keys=stopKeys(),due=keys.find(k=>dayFor(k)===di&&st.p[k]<1);
+  if(due) return due;
+  const day=eff()[t];
+  if(!(day&&day.text.done)) return 'text';
+  return keys.find(k=>k!=='text'&&st.p[k]<1&&(dayFor(k)==null||dayFor(k)<=di))||null;
+}
+function buildScene(keys){
+  const sc=$('wkScene');
+  sc.querySelector('.wkart').replaceChildren(svg(SCENES.sunrise()));
+  const spots=keys.length<6?[0,1,2,3,5]:[0,1,2,3,4,5];
+  sc.querySelectorAll('.sp-plant').forEach((p,i)=>p.classList.toggle('off',!spots.includes(i)));
+  sc.querySelector('.wkstops').replaceChildren(...keys.map((k,i)=>{
+    const at=SCENES.STOPS[spots[i]];
+    return el('button',{type:'button',class:'wkstop side-'+at.side,'data-stop':k,'data-spot':spots[i],style:(at.side==='l'?'right:'+(100-at.x)+'%':'left:'+at.x+'%')+';top:'+at.y+'%',
+      onclick:()=>{S.stop=k;S.panelStale=true;renderPath(true);$('wkPanel').scrollIntoView({block:'nearest'});}},
+      el('span',{class:'wkring'},svg('<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="25"/><circle class="arc" cx="28" cy="28" r="25" pathLength="100"/></svg>'),el('b',{text:String(i+1)})),
+      el('span',{class:'wkname',text:STOP_NAME[k]+(dayFor(k)!=null?' · '+WEEKDAYS[dayFor(k)].slice(0,3):'')}),el('span',{class:'sr'}));
+  }));
+}
+function paintScene(st,keys){
+  const sc=$('wkScene'),sig=keys.map(k=>k+dayFor(k)).join();
+  if(sc.dataset.sig!==sig){sc.dataset.sig=sig;buildScene(keys);}
+  const light=keys.reduce((a,k)=>a+st.p[k],0)/keys.length,now=nowStop(st);
+  sc.style.setProperty('--light',light.toFixed(3));
+  sc.classList.toggle('full',light>=.999);
+  sc.querySelector('.wkhead b').textContent=light>=.999?'Full daylight!':light>=.34?'Getting brighter':'First light';
+  sc.querySelectorAll('.wkstop').forEach(b=>{
+    const k=b.dataset.stop,p=st.p[k],done=p>=.999;
+    b.style.setProperty('--p',Math.round(p*100));
+    b.classList.toggle('done',done);b.classList.toggle('now',now===k);
+    b.setAttribute('aria-pressed',String(S.stop===k));
+    const n=b.querySelector('b');
+    if(done!==!!n.querySelector('svg')) done?n.replaceChildren(svg(ICON_CHECK)):n.textContent=String(keys.indexOf(k)+1);
+    b.querySelector('.sr').textContent=(now===k?', today':'')+(done?', done':p?', '+Math.round(p*100)+' percent':', still open');
+    const pl=sc.querySelector('.sp-plant[data-plant="'+b.dataset.spot+'"]');
+    if(pl) pl.dataset.stage=done?2:p>0?1:0;
+  });
+  sc.querySelector('#wkLook').setAttribute('aria-pressed',String(S.stop==='look'));
+}
+function renderWeek(){
+  const mode=S.weekMode||'week';
+  document.body.dataset.week=S.tab==='week'?mode:'';
+  $('wm-week').setAttribute('aria-pressed',String(mode!=='month'));$('wm-month').setAttribute('aria-pressed',String(mode==='month'));
+  $('weekSeg').hidden=mode!=='month';
+  $('monthGlance').hidden=mode!=='month';
+  $('weekPath').hidden=mode!=='week';
+  $('gardenView').hidden=mode!=='garden';
+  if(mode==='month'){renderMonthGlance();return;}
+  if(mode==='garden'){renderGarden();return;}
+  const ml=$('meetLink');
+  if(ml&&!ml.firstChild) ml.append(el('button',{type:'button',class:'btn ghost wide',onclick:()=>openLib('meetings')},'Meeting, talk and assembly notes'));
+  const s=parseKey(S.weekSel),cur=mondayOf(todayKey()),diff=Math.round((parseKey(cur)-s)/604800000);
+  $('weekTitle').textContent=fmtShort(s)+' – '+fmtShort(addDays(s,6));
+  $('weekRel').textContent=diff===0?'This week':diff===1?'Last week':diff===-1?'Next week':diff+' weeks ago';
+  $('wnext').disabled=S.weekSel>=nextWeekKey(cur);
+  const mt=$('minTitle'),p=minMonth().split('-').map(Number);
+  if(mt) mt.textContent='Ministry in '+new Date(p[0],p[1]-1,1).toLocaleDateString(undefined,{month:'long'});
+  if(S.moreOpen!=null) $('weekMore').open=!!S.moreOpen;
+  renderWeekReview();
+  renderPath();
+}
+function renderPath(force){
+  if(S.tab!=='week'||(S.weekMode||'week')!=='week'||!WK.draft){
+    if(S.tab==='week'&&S.weekMode==='garden') renderGarden();
+    return;
+  }
+  if(WK.id!==S.weekSel) return;
+  const st=weekState(S.weekSel),keys=stopKeys(),cur=mondayOf(todayKey());
+  if(S.stop&&S.stop!=='look'&&!keys.includes(S.stop)) S.stop=null;
+  if(!S.stop) S.stop=nowStop(st)||(st.k<=cur&&keys.every(k=>st.p[k]>=1)?'look':keys.find(k=>st.p[k]<1))||'look';
+  paintScene(st,keys);
+  const n=WEEK_FLAT.filter(f=>!PATH_FIELDS.some(x=>x.prop===f.prop)&&f.type!=='check'&&f.type!=='select'&&nz(st.w[f.prop])).length;
+  $('weekMoreSum').textContent=n?n+(n===1?' note':' notes')+' here':'Assignment, talk notes, monthly report';
+  const panel=$('wkPanel'),gems=weekGems(st.k);
+  const sig=JSON.stringify([S.stop,st.k,todayKey(),st.p,st.tx,st.good,st.read.n,st.read.text,st.read.rows,st.read.typed,(st.read.chs||[]).map(isRead),S.bible.path,S.bible.topic,
+    ['mwPrep','mwReady','mwAttend','mwOff','wtPrep','weReady','weAttend','weOff','mwHasPart','mwPartType','talkTitle'].map(p=>st.w[p]),
+    weekDays(st.k).map(d=>{const x=eff()[d];return !!(x&&x.text.done)+'/'+!!(x&&x.bible.done);}),!!dtFor(todayKey()),DT.ready,S.lookQ,S.noteOpen,Object.values(NOTE_OF).map(p=>!!nz(st.w[p])),S.gemAt,gems.map(g=>g.text),S.garden.day_mw,S.garden.day_we,S.garden.day_fam,S.garden.day_min,FAM_ON(),sharedReading(st.k)]);
+  const refresh=()=>{
+    panel.querySelectorAll('[data-note]').forEach(w=>{const f=PATH_FIELDS.find(x=>x.prop===w.dataset.note);paintControl(f,'wkp',st.w[f.prop],false,st.w);});
+    const plan=panel.querySelector('#planFold');
+    if(plan) ['myReading','wbReading'].forEach(id=>{const i=$(id),v=String(st.w[id==='wbReading'?'reading':id]||'');if(i) setBox(i,v);});
+  };
+  const a=document.activeElement,typing=!!a&&panel.contains(a)&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)&&a.type!=='checkbox';
+  if(panel.dataset.sig!==sig){
+    /* never pull a box out from under someone's typing; catch up when they leave it */
+    if(typing&&!force&&panel.dataset.week===st.k){S.panelStale=true;refresh();return;}
+    panel.dataset.sig=sig;panel.dataset.week=st.k;S.panelStale=false;
+    keepFocus(panel,()=>drawPanel(panel,st));
+  }else S.panelStale=false;
+  refresh();
+}
+const AFTER=(st,key)=>{
+  /* where a chosen day falls: -1 passed, 0 today, 1 still to come, null when no day is chosen */
+  const d=dayFor(key),cur=mondayOf(todayKey());
+  if(st.k!==cur) return st.k>cur?1:-1;
+  return d==null?null:Math.sign(d-(new Date().getDay()+6)%7);
+};
+function kicker(st){
+  const k=S.stop,cur=mondayOf(todayKey());
+  if(k==='look') return 'Look back';
+  if(st.p[k]>=.999) return 'Done';
+  if(st.k>cur) return 'Coming up';
+  if(st.k<cur) return 'Still open';
+  if(k==='text') return 'Today';
+  const a=AFTER(st,k);
+  return a===0?'Today':a<0&&a!==null?'Still open':a>0?'Coming up '+WEEKDAYS[dayFor(k)]:'This week';
+}
+const flipWeek=prop=>()=>{
+  if(!WK.draft) return;
+  WK.draft[prop]=!WK.draft[prop];WK.touch();
+  if(prop==='ministry'&&WK.draft.ministry) markMonthShared();
+  WK.paint(false);gardenSoon();
+};
+/* "I shared" also answers the first line of the monthly report; unticking a week leaves it */
+function markMonthShared(){
+  const t=todayKey(),d=dayFor('min'),inWeek=mondayOf(t)===S.weekSel;
+  const mk=monthOf(parseKey(inWeek?t:keyOf(addDays(parseKey(S.weekSel),d==null?0:d))));
+  const have=MIN.id===mk?MIN.draft:MIN.map[mk];
+  if(have&&have.shared) return;
+  if(MIN.id===mk){MIN.draft.shared=true;MIN.touch();MIN.paint(false);return;}
+  const full=normMin(clone(MIN.map[mk]||{}),mk);
+  full.shared=true;full.updatedAt=Date.now();MIN.map[mk]=full;
+  enqueue('ministry',mk,clone(full),{month:mk,shared:true,updatedAt:full.updatedAt});
+}
+const tick=(label,prop,cls)=>el('button',{type:'button',class:'wktick '+(cls||''),'aria-pressed':String(!!WK.draft[prop]),onclick:flipWeek(prop)},
+  el('span',{class:'wkbox','aria-hidden':'true'},WK.draft[prop]?svg(ICON_CHECK):null),el('span',{text:label}));
+/* an optional note: one quiet link until it is wanted or already has something in it */
+function noteBox(prop,link){
+  const f=PATH_FIELDS.find(x=>x.prop===prop),id=S.weekSel+prop;
+  if(!nz(WK.draft[prop])&&S.noteOpen!==id)
+    return el('button',{type:'button',class:'link wknote',onclick:()=>{S.noteOpen=id;renderPath();const t=$('wkp-'+prop);if(t) t.focus();}},'+ '+link);
+  return pathField(f);
+}
+function pathField(f,rows){
+  const k=WK.id;  /* a box only ever writes to the week it was drawn for */
+  const c=mkControl(Object.assign({rows:rows||3},f),'wkp',(prop,val)=>{if(!WK.draft||WK.id!==k){renderPath(true);return;}S.noteOpen=S.weekSel+prop;WK.draft[prop]=val;WK.touch();});
+  c.dataset.note=f.prop;
+  return c;
+}
+function drawPanel(panel,st){
+  const k=S.stop,w=st.w,cur=mondayOf(todayKey()),kids=[];
+  const head=(title,hint)=>kids.push(el('p',{class:'wkkick'+(st.p[k]>=.999?' ok':''),text:kicker(st)}),el('h2',{class:'wktitle',text:title}),hint?el('p',{class:'wkhint',text:hint}):null);
+  const more=(key,label)=>el('button',{type:'button',class:'link wknote',onclick:()=>openCard('df-week-c-'+key)},label);
+  if(k==='text') textStop(st,kids,head);
+  if(k==='read') readStop(st,kids,head);
+  if(k==='mw'||k==='we'){
+    const off=w[k+'Off'],a=AFTER(st,k),been=w[k+'Attend']||a===null||a<=0;
+    head(STOP_TITLE[k],off?'No meeting this week. Enjoy the assembly or convention.':'Tick these even if you used JW Library.');
+    if(!off) kids.push(el('div',{class:'wkticks'},tick('Studied',k==='mw'?'mwPrep':'wtPrep'),tick('Comment ready',k+'Ready'),been&&st.k<=cur?tick('I was there',k+'Attend','wide'):null));
+    kids.push(noteBox(NOTE_OF[k],'Add a note'),
+      el('div',{class:'wklinks'},
+        k==='mw'?more('mw',w.mwHasPart?'My assignment'+(w.mwPartType?': '+w.mwPartType:''):'Add an assignment'):more('we',nz(w.talkTitle)?'Talk: '+cut(w.talkTitle,40):'Public talk notes'),
+        el('button',{type:'button',class:'link wknote',onclick:flipWeek(k+'Off')},off?'There is a meeting after all':'No meeting this week')));
+  }
+  if(k==='fam'){head('Family Worship');kids.push(tick('We had it','family','big'),noteBox('famTake','Something I want to remember'));}
+  if(k==='min'){
+    head('Ministry');
+    kids.push(tick('I shared','ministry','big'),noteBox('minNote','Add a note'),
+      el('div',{class:'wklinks'},el('button',{type:'button',class:'link wknote',onclick:()=>openCard('df-min-c-min')},'Numbers for my monthly report')));
+  }
+  if(k==='look') lookStop(st,kids,head);
+  if(st.good&&k!=='look') kids.push(el('button',{type:'button',class:'wkbloom',onclick:openGarden},svg(FLOWER_ICON),
+    el('span',{},el('b',{text:'This week is in flower'}),'See it in your garden')));
+  const card=weekCard(st);
+  if(!DAY_STOPS.some(x=>dayFor(x)!=null)&&st.k===cur) kids.push(el('div',{class:'wkdays1'},el('p',{text:'Tell the path which days you have your meetings, and it will follow your week.'}),
+    el('button',{type:'button',class:'btn ghost',onclick:openDays},'Choose my days')));
+  fill(panel,...kids,card);
+  panel.querySelectorAll('[data-note]').forEach(c=>{const f=PATH_FIELDS.find(x=>x.prop===c.dataset.note);paintControl(f,'wkp',WK.draft[f.prop],true,WK.draft);});
+}
+function textStop(st,kids,head){
+  const t=todayKey(),cur=mondayOf(t),m=eff(),on=d=>!!(m[d]&&m[d].text.done),now=st.k===cur;
+  head('Daily text',st.tx?st.tx+(st.tx===1?' day':' days')+' so far'+(st.tx<5?'. Five or more makes a full week.':'.'):'A dot for each day. Five or more makes a full week.');
+  const toggle=d=>()=>{if(setDay(d,'text',{done:!on(d)})) weekChanged();};
+  kids.push(el('div',{class:'wkweek',role:'group','aria-label':'Days read'},weekDays(st.k).map((d,i)=>
+    el('button',{type:'button',class:'wkday'+(d===t?' now':''),'aria-pressed':String(on(d)),'aria-label':WEEKDAYS[i]+(d===t?', today':''),disabled:d>t,onclick:toggle(d)},
+      el('span',{text:WEEKDAYS[i].slice(0,3)}),el('b',{},on(d)?svg(ICON_CHECK):String(parseKey(d).getDate()))))));
+  if(!now) return;
+  const d=dtFor(t);
+  if(d) kids.push(el('div',{class:'wktext'},el('p',{class:'wkquote',text:d.quote}),el('p',{class:'wkref',text:d.ref}),
+    el('a',{class:'reflink',href:libraryHref(t)},'Open in JW Library')));
+  else if(DT.ready) kids.push(el('p',{class:'wkhint'},'Load the daily text EPUB and the day’s text shows here. ',
+    el('button',{type:'button',class:'link',onclick:()=>{setTab('settings');const b=$('dailyTextSection');if(b) b.scrollIntoView({block:'start'});}},'Load the file')));
+  kids.push(el('button',{type:'button',class:'wktick big','aria-pressed':String(on(t)),onclick:toggle(t)},el('span',{class:'wkbox','aria-hidden':'true'},on(t)?svg(ICON_CHECK):null),el('span',{text:on(t)?'Read today':"I read today's text"})),
+    el('button',{type:'button',class:'link wknote',onclick:()=>openTarget({coll:'days',id:t,habit:'text'})},"Write about today's text"));
+}
+/* how the reading is going, in one friendly line */
+function paceTip(st){
+  const r=st.read,left=r.of-r.n,cur=mondayOf(todayKey()),di=(new Date().getDay()+6)%7,days=7-di;
+  if(r.done&&r.n>=r.of) return 'All read. Well done.';
+  if(r.rec&&st.k===cur) return 'You already finished '+(r.kind==='topic'?'a topic':cut(r.rec,40))+' this week. '+left+' left of this one, no rush.';
+  if(r.done) return 'This week is finished.';
+  if(st.k>cur) return 'Ready for next week.';
+  if(st.k<cur) return left+' left. You can still finish '+(left===1?'it':'them')+' here.';
+  const rate=Math.ceil(left/days),word=['','One','Two','Three','Four','Five','Six'][rate]||String(rate);
+  return left+' left and '+(days===1?'today':days+' days')+' to go. '+(days===1?'Every bit counts.':word+' a day gets you there'+(left<days?', with room to slow down.':'.'));
+}
+function readStop(st,kids,head){
+  const r=st.read,cur=mondayOf(todayKey()),path=readPath();
+  if(r.kind==='topic'){
+    if(r.ti){
+      head(r.ti.t.label,r.of?paceTip(st):'Topic finished. Pick another one when you are ready.');
+      kids.push(el('div',{class:'todaych topiccard'},r.ti.t.days.map((d,i)=>topicRow(r.ti,i,'tp-',todayKey()))),
+        el('a',{class:'link wknote',href:'https://www.jw.org/en/search/?q='+encodeURIComponent(r.ti.t.q),target:'_blank',rel:'noopener'},'Read more on this topic at jw.org'));
+    }else{
+      head('Bible reading',st.k>cur?'You are reading by topic. Next week carries on from where you are.':"What's on your mind? Pick a topic. Each one is five days of short readings.");
+      if(st.k<=cur) kids.push(topicGrid());
+    }
+  }else if(r.kind==='ch'){
+    head(r.text,paceTip(st));
+    const next=r.chs.find(g=>!isRead(g)),books=new Set(r.chs.map(g=>gPos(g).bi)).size>1;
+    kids.push(el('div',{class:'wkchs',role:'group','aria-label':'Chapters. Tap one when you have read it.'},r.chs.map(g=>{const p=gPos(g);
+      return el('button',{type:'button',class:'wkch'+(books?' named':''),'aria-pressed':String(isRead(g)),'aria-label':BOOKS[p.bi][0]+' '+p.ch,onclick:()=>tickChapter(g,!isRead(g))},
+        books?el('small',{text:BOOKS[p.bi][0].replace(/^(\d )?(\w{3}).*/,'$1$2')}):null,String(p.ch));})),
+      el('a',{class:'btn wkopen',href:chapterHref(next==null?r.chs[0]:next)},'Open '+rangeLabel(next==null?r.chs[0]:next,next==null?r.chs[0]:next)+' in JW Library'));
+  }else{
+    const sug=path==='whole'&&st.k>=cur?suggestReading(st.k):null;
+    head('Bible reading',r.typed?'Write it like "Genesis 12-17" and each chapter gets its own button.':st.k<cur?'You read on '+r.n+(r.n===1?' day':' days')+' this week.':path==='workbook'?"Type this week's Meeting Workbook reading below.":'What would you like to read this week?');
+    if(sug&&!r.typed) kids.push(el('div',{class:'suggest'},el('p',{class:'cap',text:'Suggested'}),el('p',{class:'sugtext',text:sug.text}),
+      el('p',{class:'hint',text:sug.clean&&sug.next?'Stops at a natural break, so the week after starts fresh with '+sug.next+'.':'About '+Math.round(sug.pace)+' chapters, your usual pace.'}),
+      el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:()=>{if(!WK.draft) return;WK.draft.myReading=sug.text;WK.touch();WK.paint(false);renderToday();}},'Use this'))));
+    if(r.n&&st.k===cur) kids.push(el('p',{class:'wkhint',text:'You have read on '+r.n+(r.n===1?' day':' days')+' so far. Five days counts as a full week too.'}));
+    if(st.k>=cur&&(path==='workbook'||!sug)) S.planOpen=true;
+  }
+  const fold=el('details',{class:'wkplan',id:'planFold',open:!!S.planOpen},el('summary',{text:'My reading plan'}),el('div',{class:'foldbody'},planTools()));
+  fold.addEventListener('toggle',()=>{S.planOpen=fold.open;});
+  kids.push(fold);
+}
+function lookStop(st,kids,head){
+  const open=LOOK.findIndex(p=>!nz(WK.draft[p]));
+  if(S.lookQ==null||S.lookWeek!==st.k){S.lookQ=open<0?0:open;S.lookWeek=st.k;}
+  const i=S.lookQ,f=PATH_FIELDS.find(x=>x.prop===LOOK[i]);
+  const go=n=>()=>{S.lookQ=n;renderPath(true);const t=$('wkp-'+LOOK[n]);if(t) t.focus({preventScroll:true});};
+  head(f.label);
+  const box=pathField(Object.assign({},f,{bare:true}),5);
+  kids.push(box,el('div',{class:'wkstep'},el('span',{class:'wkhint',text:'Question '+(i+1)+' of 3'}),
+    i?el('button',{type:'button',class:'btn ghost',onclick:go(i-1)},'Back'):null,
+    i<2?el('button',{type:'button',class:'btn',onclick:go(i+1)},'Next question'):el('button',{type:'button',class:'btn',onclick:()=>{S.stop=null;S.lookQ=null;WK.commit();openGarden();}},'Done')));
+}
+
+/* ---------- gems: short things you wrote, brought back ---------- */
+function weekGems(k,m){
+  m=m||eff();
+  const out=[],w=weekDoc(k)||{},add=(text,where,src)=>{if(nz(text)) out.push({text:nz(text),where:where,src:src});};
+  weekDays(k).forEach((d,i)=>{const x=m[d];if(!x) return;
+    add(x.bible.gems,WEEKDAYS[i]+(nz(x.bible.ref)?', '+nz(x.bible.ref):', Bible reading'),{coll:'days',id:d,habit:'bible'});
+    add(x.text.line||x.text.principle||x.text.note,WEEKDAYS[i]+', daily text',{coll:'days',id:d,habit:'text'});
+    add(x.bible.line||x.bible.note,WEEKDAYS[i]+(nz(x.bible.ref)?', '+nz(x.bible.ref):', Bible reading'),{coll:'days',id:d,habit:'bible'});
+    add(x.study.note,WEEKDAYS[i]+', personal study',{coll:'days',id:d,habit:'study'});});
+  [['mwGem','Midweek meeting'],['mwNote','Midweek meeting'],['lacNote','Midweek meeting'],['weNote','Weekend meeting'],['wtTake','Weekend meeting'],['famTake','Family Worship'],['jehovah','About Jehovah']].forEach(x=>add(w[x[0]],x[1],{coll:'weeks',id:k,prop:x[0]}));
+  return out;
+}
+const gemText=t=>{const s=readableSnippet(t).trim();return s.length>260?s.slice(0,257).replace(/\s+\S*$/,'')+'…':s;};
+/* one cream card: a gem from the week, then what last week's look back asked you to carry on with */
+function weekCard(st){
+  const cur=mondayOf(todayKey()),list=weekGems(st.k).map(g=>({cap:'A gem from your week',text:g.text,where:g.where,src:g.src}));
+  if(st.k===cur){
+    const pk=nextWeekKey(st.k,-1),prev=weekDoc(pk)||{},src={coll:'weeks',id:pk};
+    if(nz(prev.application)) list.push({cap:'Working on, from last week',text:prev.application,where:'Your look back',src:src,look:1});
+    if(nz(prev.lookNext)) list.push({cap:'To look into, from last week',text:prev.lookNext,where:'Your look back',src:src,look:2,ask:true});
+    /* before anything is written this week, bring one back from a while ago */
+    if(!list.length) for(let n=1;n<=26&&!list.length;n++){const k=nextWeekKey(st.k,-n),g=weekGems(k);if(g.length){const x=g[dayNumber()%g.length];list.push({cap:'A gem from '+(n===1?'last week':n+' weeks ago'),text:x.text,where:x.where,src:x.src});}}
+  }
+  if(!list.length) return null;
+  const at=(S.gemAt||0)%list.length,g=list[at];
+  const open=()=>{if(g.look){openStop('look',g.src.id);S.lookQ=g.look;S.lookWeek=g.src.id;renderPath(true);}else openTarget(g.src);};
+  const asked=g.ask&&activeItems(COLL.questions).some(q=>q.text===nz(g.text));
+  return el('section',{class:'wkgem','aria-label':g.cap},el('p',{class:'wkkick',text:g.cap}),el('p',{class:'wkgemtext',text:gemText(g.text)}),
+    el('div',{class:'wklinks'},el('button',{type:'button',class:'link',onclick:open},'From '+g.where),
+      g.ask?(asked?el('span',{class:'hint',text:'In your Questions'}):el('button',{type:'button',class:'link',onclick:()=>{createItem('questions',{text:nz(g.text),fromDate:todayKey(),links:[g.src]});$('wkPanel').dataset.sig='';renderPath(true);}},'Add to my Questions')):null,
+      list.length>1?el('button',{type:'button',class:'link',onclick:()=>{S.gemAt=at+1;renderPath(true);}},'Another ('+(at+1)+' of '+list.length+')'):null));
+}
+const dayNumber=()=>Math.floor(parseKey(todayKey()).getTime()/86400000);
+
+/* ---------- choosing days ---------- */
+function daysPicker(){
+  const box=el('div',{class:'wkpick'});
+  const draw=()=>fill(box,DAY_STOPS.filter(k=>k!=='fam'||FAM_ON()).map(k=>el('div',{class:'field'},el('p',{class:'boxlabel',text:STOP_TITLE[k]}),
+    el('div',{class:'daypills',role:'group','aria-label':STOP_TITLE[k]+' day'},[['','Any']].concat(WEEKDAYS.map((d,i)=>[i,d.slice(0,2)])).map(o=>
+      el('button',{type:'button','aria-label':o[0]===''?'Any day':WEEKDAYS[o[0]],'aria-pressed':String((dayFor(k)==null?'':dayFor(k))===o[0]),
+        onclick:()=>{saveGarden({['day_'+k]:o[0]});keepFocus(box,draw);renderPath();}},o[1]))))));
+  draw();
+  return box;
+}
+function openDays(){
+  const dialog=el('dialog',{class:'search-dialog days-dialog','aria-label':'My days'});
+  dialog.append(el('div',{class:'bar'},el('h2',{text:'My days'}),el('button',{type:'button',class:'btn',onclick:()=>dialog.close()},'Done')),
+    el('p',{class:'hint',text:'The path follows these days. You can change them any time in Settings.'}),daysPicker());
+  dialog.addEventListener('close',()=>{dialog.remove();renderPath();});
+  document.body.append(dialog);dialog.showModal();
+}
+
+/* ---------- my garden ----------
+   Weeks in flower come from goodWeeks(); four of them, in a row or not, grow a tree named for the
+   reading of those weeks. Nothing is ever taken away. What joins the garden over time points to
+   scriptures about the Paradise Jehovah promises. */
+const FOUND=[
+  [1,'butterflies','Butterflies','The first guests, for your first week in flower.',''],
+  [2,'lilies','Lilies of the field','Jesus used them to teach trust in Jehovah.','Matthew 6:28, 29'],
+  [4,'birds','Birds','They came for your first tree.','Psalm 104:12'],
+  [7,'vines','A vineyard','The prophet Isaiah wrote about planting vineyards and enjoying them.','Isaiah 65:21'],
+  [10,'home','A home','Houses built, and lived in by those who built them.','Isaiah 65:21'],
+  [14,'lamb','A lamb','Peace among the animals begins here.','Isaiah 65:25'],
+  [18,'wolf','A wolf, resting by the lamb','Look how close they are.','Isaiah 65:25'],
+  [22,'lion','A lion, eating straw','Nothing to be afraid of.','Isaiah 65:25'],
+  [28,'deer','A deer','Isaiah wrote of the lame leaping like one.','Isaiah 35:6'],
+  [36,'rainbow','A rainbow','The sign of a promise.','Genesis 9:13'],
+  [48,'falls','A waterfall','Water where there used to be none.','Isaiah 35:6, 7']];
+function weekRead(k,m){const v=S.garden['w_'+k];return v&&v!=='-'?v:v==='-'?'':weekState(k,m).read.text;}
+function gardenTrees(good,m){
+  const out=[];
+  for(let i=0;i+4<=good.length;i+=4){
+    const weeks=good.slice(i,i+4),n={};
+    let top=-1;
+    weeks.forEach(k=>{const t=weekRead(k,m);findRefs(t).map(r=>r.bi).concat(refChapters(t).map(g=>gPos(g).bi)).forEach(b=>{n[b]=(n[b]||0)+1;if(top<0||n[b]>n[top]) top=b;});});
+    const last=parseKey(weeks[3]),when=last.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+    const gems=weeks.flatMap(k=>weekGems(k,m));
+    out.push({n:i/4+1,weeks:weeks,book:top,name:(top<0?last.toLocaleDateString(undefined,{month:'long'}):BOOKS[top][0])+' tree',when:when,gems:gems,kind:SCENES.treeKind(top),fruit:Math.min(7,gems.length)});
+  }
+  return out;
+}
+function renderGarden(){
+  const box=$('gardenView');
+  if(!box||S.tab!=='week'||S.weekMode!=='garden') return;
+  const m=eff(),good=goodWeeks(),trees=gardenTrees(good,m),cur=mondayOf(todayKey()),now=weekState(cur,m);
+  const inFlower=good.includes(cur),part=good.length%4;
+  const beds=good.slice(good.length-part).map(k=>({k:k,grow:1,hue:good.indexOf(k)}));
+  /* this week's own bed fills in as the week goes */
+  const bits=[Math.min(1,now.tx/5),now.p.read,(now.w.mwPrep||now.w.mwOff?.5:0)+(now.w.wtPrep||now.w.weOff?.5:0)];
+  const grow=bits.reduce((a,b)=>a+b,0)/3;
+  if(!inFlower) beds.push({k:cur,grow:Math.min(.95,grow),hue:good.length,now:true});
+  while(beds.length<4) beds.push({grow:0});
+  beds.length=4;
+  const extras=FOUND.filter(f=>f[0]<=good.length);
+  /* what is new since the last visit stays marked as new for this visit */
+  if(S.gardenSeen==null||good.length<S.gardenSeen) S.gardenSeen=S.garden.seen||0;
+  const news=extras.filter(f=>f[0]>S.gardenSeen).pop(),newTree=trees.length>Math.floor(S.gardenSeen/4);
+  if(allLoaded()&&good.length>(S.garden.seen||0)) saveGarden({seen:good.length});
+  const G=S.gsel||(S.gsel={type:'grow'});
+  if(G.type==='tree'&&!trees[G.i]||G.type==='bed'&&!beds[G.i]) S.gsel={type:'grow'};
+  const sel=S.gsel,shown=trees.slice(-12).reverse();
+  const model={trees:shown.map(t=>({n:t.n,kind:t.kind,fruit:t.fruit,on:sel.type==='tree'&&trees[sel.i]===t,fresh:newTree&&t===trees[trees.length-1]})),
+    beds:beds.map((b,i)=>({grow:b.grow,hue:b.hue,on:sel.type==='bed'&&sel.i===i})),extras:extras.map(f=>f[1]),news:news?news[1]:'',woods:trees.length>12?8+(trees.length-12)*3:0,sapling:part+(inFlower?0:grow)*.9};
+  const sig=JSON.stringify([model,sel,S.fruit,good.length,bits,trees.map(t=>[t.name,t.gems.map(g=>g.text)])]);
+  if(box.dataset.sig===sig) return;
+  box.dataset.sig=sig;
+  const pick=x=>()=>{S.gsel=x;S.fruit=null;renderGarden();};
+  const pos=(x,y)=>'left:'+(x/3.9).toFixed(1)+'%;top:'+(y/4.8).toFixed(1)+'%';
+  keepFocus(box,()=>fill(box,
+    el('div',{class:'wkscene gdscene'},
+      el('div',{class:'wkstage'},el('div',{class:'wkart'},svg(SCENES.garden(model))),el('div',{class:'gdhot'},
+        /* small trees at the back first, so a near tree wins where they overlap */
+        shown.map((t,i)=>({t:t,i:i})).reverse().map(x=>{const s=SCENES.SPOTS[x.i];return el('button',{type:'button',class:'gdspot','data-k':'tree'+x.t.n,style:pos(s[0],s[1]-44*s[2])+';width:'+Math.max(44,96*s[2])+'px;height:'+Math.max(44,104*s[2])+'px',
+          'aria-label':x.t.name+', '+x.t.when,'aria-pressed':String(sel.type==='tree'&&trees[sel.i]===x.t),onclick:pick({type:'tree',i:trees.indexOf(x.t)})});}),
+        beds.map((b,i)=>{const at=SCENES.BEDS[i];return el('button',{type:'button',class:'gdspot bed','data-k':'bed'+i,style:pos(at[0],at[1]),'aria-pressed':String(sel.type==='bed'&&sel.i===i),
+          'aria-label':'Flower bed '+(i+1)+(b.grow>=1?', in flower':b.now?', this week':', ready to plant'),onclick:pick({type:'bed',i:i})},el('span',{text:b.now?'This week':b.k?fmtShort(parseKey(b.k)):'Week '+(i+1)}));}))),
+      el('div',{class:'wktop'},el('button',{type:'button',class:'wkpill',onclick:()=>{S.gsel=null;S.gardenSeen=null;setWeekMode('week');}},'← Week'),el('span',{class:'wkpill gdname','aria-hidden':'true',text:'My garden'}))),
+    el('div',{class:'wkside'},el('section',{class:'wkpanel',id:'gdPanel'},gardenPanel({sel:sel,good:good,trees:trees,beds:beds,part:part,now:now,inFlower:inFlower,news:news,newTree:newTree,extras:extras,pick:pick,m:m})))));
+}
+function gardenPanel(g){
+  const k=[],sel=g.sel,weeks=n=>n+(n===1?' week':' weeks');
+  const ref=r=>{const x=findRefs(r)[0];return x?el('a',{class:'reflink',href:refHref(x)},r):null;};
+  if(sel.type==='tree'){
+    const t=g.trees[sel.i];
+    k.push(el('p',{class:'wkkick',text:'Your trees'}),el('h2',{class:'wktitle',text:t.name}),
+      el('p',{class:'wkhint',text:t.when+'. Four good weeks grew this.'}));
+    if(S.fruit!=null&&t.gems.length){
+      const x=t.gems[S.fruit%t.gems.length];
+      k.push(el('section',{class:'wkgem'},el('p',{class:'wkkick',text:'A gem you wrote'}),el('p',{class:'wkgemtext',text:gemText(x.text)}),
+        el('div',{class:'wklinks'},el('button',{type:'button',class:'link',onclick:()=>openTarget(x.src)},'From '+x.where),
+          t.gems.length>1?el('button',{type:'button',class:'link',onclick:()=>{S.fruit++;renderGarden();}},'Pick another'):null)),
+        el('button',{type:'button',class:'btn ghost',onclick:()=>{S.fruit=null;renderGarden();}},'Close'));
+    }else if(t.gems.length) k.push(el('button',{type:'button',class:'btn sunny wide',onclick:()=>{S.fruit=Math.floor(Math.random()*t.gems.length);renderGarden();}},'Pick a fruit'));
+    else k.push(el('p',{class:'wkhint',text:'No notes from those weeks. When you write a gem, it grows here as fruit.'}));
+    if(g.trees.length>1) k.push(el('div',{class:'wkstep'},el('button',{type:'button',class:'btn ghost',disabled:sel.i===0,onclick:g.pick({type:'tree',i:sel.i-1})},'Older'),
+      el('span',{class:'wkhint',text:'Tree '+(sel.i+1)+' of '+g.trees.length}),el('button',{type:'button',class:'btn ghost',disabled:sel.i===g.trees.length-1,onclick:g.pick({type:'tree',i:sel.i+1})},'Newer')));
+    k.push(el('button',{type:'button',class:'link wknote',onclick:g.pick({type:'grow'})},'Back to what is growing'));
+    return k;
+  }
+  const bed=sel.type==='bed'?g.beds[sel.i]:null;
+  if(bed&&bed.k&&!bed.now){
+    k.push(el('p',{class:'wkkick ok',text:'In flower'}),el('h2',{class:'wktitle',text:fmtShort(parseKey(bed.k))+' – '+fmtShort(addDays(parseKey(bed.k),6))}),
+      el('p',{class:'wkhint',text:weekRead(bed.k,g.m)||'A good week of study.'}),
+      el('button',{type:'button',class:'btn ghost',onclick:()=>{S.weekMode='week';S.stop=null;S.weekSel=bed.k;setTab('week');}},'Open that week'),
+      el('button',{type:'button',class:'link wknote',onclick:g.pick({type:'grow'})},'Back to what is growing'));
+    return k;
+  }
+  const r=g.now.read,need=4-g.part,bi=findRefs(r.text).map(x=>x.bi)[0],w=g.now.w;
+  const name=bi==null?'next':BOOKS[bi][0];
+  if(g.news||g.newTree) k.push(el('div',{class:'wkgem gdnew'},el('p',{class:'wkkick',text:'New in your garden'}),
+    el('p',{class:'wkgemtext',text:g.newTree?'Your '+g.trees[g.trees.length-1].name+' has grown'+(g.news?', and there is something else to find: '+g.news[2].toLowerCase()+'.':'.'):g.news[2]+'. '+g.news[3]}),g.news?ref(g.news[4]):null));
+  k.push(el('p',{class:'wkkick',text:'Growing now'}),el('h2',{class:'wktitle',text:g.good.length||g.now.tx||r.n?'Growing your '+name+' tree':'Your garden starts here'}),
+    el('p',{class:'wkhint',text:g.inFlower?'This week is in flower. '+(need===4?'It completed a tree!':need+(need===1?' more good week':' more good weeks')+' and it becomes a tree.'):(need===4?'Four good weeks grow a tree':need+(need===1?' more good week':' more good weeks')+' and it becomes a tree')+'. They do not have to be in a row.'}));
+  if(!g.inFlower){
+    const both=(w.mwPrep||w.mwOff?1:0)+(w.wtPrep||w.weOff?1:0),row=(ok,label,val,stop)=>el('button',{type:'button',class:'gdrow'+(ok?' ok':''),onclick:()=>openStop(stop)},el('span',{class:'wkbox','aria-hidden':'true'},ok?svg(ICON_CHECK):null),el('span',{text:label}),el('b',{text:val}));
+    k.push(el('div',{class:'gdrows'},row(r.done,'Finish my reading',r.done?'Done':r.of?r.n+' of '+r.of+(r.kind==='days'?' days':''):'Pick one','read'),
+      row(both===2,'Study for both meetings',both+' of 2',w.mwPrep||w.mwOff?'we':'mw'),row(g.now.tx>=5,'Daily text on 5 days',g.now.tx+' of 5','text')));
+  }
+  if(g.trees.length) k.push(el('button',{type:'button',class:'btn ghost',onclick:g.pick({type:'tree',i:g.trees.length-1})},'Visit my '+(g.trees.length===1?'tree':g.trees.length+' trees')));
+  const nextF=FOUND[g.extras.length];
+  k.push(el('details',{class:'wkplan'},el('summary',{text:'In my garden so far'}),el('div',{class:'foldbody'},
+    el('p',{class:'hint',text:g.good.length?weeks(g.good.length)+' in flower'+(g.trees.length?' and '+g.trees.length+(g.trees.length===1?' tree':' trees'):'')+'. Nothing here ever withers.':'Seeds, good soil and a river. Finish a week and see what grows.'}),
+    g.extras.map(f=>el('div',{class:'gdfound'},el('b',{text:f[2]}),el('span',{text:f[3]}),f[4]?ref(f[4]):null)),
+    nextF?el('p',{class:'hint',text:'Something new joins after '+weeks(nextF[0]-g.good.length)+' more.'}):null)));
+  k.push(el('p',{class:'gdfoot'},'This pictures your study growing, not earning everlasting life, which is God’s gift. ',
+    ['1 Corinthians 3:6, 7','Psalm 1:2, 3','Isaiah 65:21-25','Romans 6:23'].map((r,i)=>[i?' · ':'',el('a',{href:refHref(findRefs(r)[0])},r)])));
+  return k;
+}
+
+/* ---------- week: month at a glance ---------- */
 function renderMonthGlance(){
   const box=$('monthGlance');
   if(!box) return;
   const mk=S.glanceMonth||monthOf(new Date()),p=mk.split('-').map(Number);
   const first=new Date(p[0],p[1]-1,1),last=new Date(p[0],p[1],0),t=todayKey(),cur=mondayOf(t);
-  const m=eff();
+  const m=eff(),good=new Set(goodWeeks());
   const shift=d=>{S.glanceMonth=monthOf(new Date(p[0],p[1]-1+d,1));renderMonthGlance();};
   const nav=el('div',{class:'datenav'},
     el('button',{type:'button',class:'icon','aria-label':'Previous month',onclick:()=>shift(-1)},svg(ICON_LEFT)),
@@ -1517,15 +2137,15 @@ function renderMonthGlance(){
     let read=0;
     for(let i=0;i<7;i++){const day=m[keyOf(addDays(parseKey(wk),i))];if(day&&day.bible.done) read++;}
     const chip=(on,val,label)=>el('span',{class:'mchip'+(on?' on':'')},el('b',{text:val}),label);
-    const meet=(att,prep)=>att?'✓':prep?'Prep':'–';
+    const meet=(att,prep,ready,off)=>off?'None':att?'✓':prep?(ready?'Ready':'Studied'):'–';
     const k=wk;
-    rows.push(el('button',{type:'button',class:'mweek'+(wk===cur?' now':'')+(later?' later':''),onclick:()=>{S.weekMode='week';goWeek(k);}},
-      el('span',{class:'mtop'},el('b',{text:fmtShort(parseKey(wk))+' – '+fmtShort(addDays(parseKey(wk),6))+(wk===cur?' · this week':'')}),
+    rows.push(el('button',{type:'button',class:'mweek'+(wk===cur?' now':'')+(later?' later':''),onclick:()=>{S.weekMode='week';setTab('week');goWeek(k);}},
+      el('span',{class:'mtop'},el('b',{},good.has(wk)?el('span',{class:'mflower'},svg(FLOWER_ICON),el('span',{class:'sr',text:'In flower: '})):null,fmtShort(parseKey(wk))+' – '+fmtShort(addDays(parseKey(wk),6))+(wk===cur?' · this week':'')),
         el('span',{text:nz(w.myReading)?nz(w.myReading)+(later?' planned':''):(later?'Not planned yet':'')})),
       el('span',{class:'mchips'},
         chip(read>0,later?'–':read+'/7','Reading'),
-        chip(!!(w.mwAttend||w.mwPrep),meet(w.mwAttend,w.mwPrep),'Midweek'),
-        chip(!!(w.weAttend||w.wtPrep),meet(w.weAttend,w.wtPrep),'Weekend'),
+        chip(!!(w.mwAttend||w.mwPrep),meet(w.mwAttend,w.mwPrep,w.mwReady,w.mwOff),'Midweek'),
+        chip(!!(w.weAttend||w.wtPrep),meet(w.weAttend,w.wtPrep,w.weReady,w.weOff),'Weekend'),
         chip(!!w.ministry,w.ministry?'✓':'–','Ministry'))));
   }
   const mn=(MIN.draft&&MIN.id===mk)?MIN.draft:(MIN.map[mk]||{});
@@ -1535,7 +2155,7 @@ function renderMonthGlance(){
   const chapters=days.filter(k=>m[k].bible.done).reduce((a,k)=>a+refChapters(m[k].bible.ref).length,0);
   const row=(l,v,warn)=>el('div',{class:'stat'},el('span',{text:l}),el('b',{text:v,style:warn?'color:var(--gold)':null}));
   const future=mk>monthOf(new Date());
-  box.replaceChildren(nav,...rows,
+  fill(box,nav,...rows,
     future?null:el('section',{class:'rtcard'},
       el('p',{style:'margin:0;font:700 18px/1.2 var(--font-display)',text:'For your '+first.toLocaleDateString(undefined,{month:'long'})+' report'}),
       row('Shared in the ministry',mn.shared?'Yes':'Not yet',!mn.shared),
@@ -1545,119 +2165,7 @@ function renderMonthGlance(){
       row('Daily text days',dtDays+' of '+(mk<monthOf(new Date())?last.getDate():soFar)),
       row('Bible chapters read',String(chapters))));
 }
-function renderWeek(){
-  const month=S.weekMode==='month';
-  if($('wm-week')){$('wm-week').setAttribute('aria-pressed',String(!month));$('wm-month').setAttribute('aria-pressed',String(month));}
-  if($('monthGlance')) $('monthGlance').hidden=!month;
-  $('view-week').querySelector('.datenav').hidden=month;
-  $('weekForm').hidden=month;
-  if(month){renderMonthGlance();return;}
-  const ml=$('meetLink');
-  if(ml&&!ml.firstChild) ml.append(el('button',{type:'button',class:'btn ghost wide',onclick:()=>openLib('meetings')},'Meeting, talk and assembly notes'));
-  const s=parseKey(S.weekSel),e=addDays(s,6);
-  $('weekTitle').textContent=fmtShort(s)+' to '+fmtShort(e);
-  const cur=mondayOf(todayKey());
-  const diff=Math.round((parseKey(cur)-s)/604800000);
-  $('weekRel').textContent=diff===0?'This week':diff===1?'Last week':diff===-1?'Next week: plan ahead':diff+' weeks ago';
-  $('wnext').disabled=S.weekSel>=keyOf(addDays(parseKey(cur),7));
-  const mt=$('minTitle');
-  if(mt){const p=minMonth().split('-').map(Number);mt.textContent='Ministry in '+new Date(p[0],p[1]-1,1).toLocaleDateString(undefined,{month:'long'});}
-  renderWeekLog();
-  renderWeekReview();
-}
-function renderWeekExtras(){
-  const m=eff(),start=parseKey(S.weekSel);
-  let tx=0,bb=0;
-  const gems=[];
-  for(let i=0;i<7;i++){
-    const d=addDays(start,i),k=keyOf(d),day=m[k];
-    if(!day) continue;
-    if(day.text.done) tx++;
-    if(day.bible.done) bb++;
-    if(day.bible.gems.trim()) gems.push({d:d,k:k,t:day.bible.gems.trim()});
-  }
-  S.weekCounts={tx:tx,bb:bb};
-  renderWeekTiles();
-  const g=$('gemsList');
-  if(g) g.replaceChildren(gems.length
-    ?el('div',{class:'gembox'},el('p',{class:'cap',text:'Gems from your daily reading'}),
-      gems.map(x=>el('button',{type:'button',class:'gemrow',onclick:()=>openDay(x.k)},el('b',{text:fmtDay(x.d)+': '}),cut(x.t,160))))
-    :el('p',{class:'hint',text:'Spiritual gems you write under Bible reading on Today show up here.'}));
-}
-/* the week at a glance: tap a meeting to open it, tap Ministry or Family Worship to mark it */
-function openCard(key){
-  toggleCard(key,true);
-  const b=document.getElementById(key+'-body');
-  if(b) b.parentNode.scrollIntoView({behavior:'smooth',block:'start'});
-}
-function renderWeekTiles(){
-  const box=$('weekTiles');
-  if(!box||!WK.draft) return;
-  const d=WK.draft,c=S.weekCounts||{tx:0,bb:0},t=todayKey();
-  const future=S.weekSel>mondayOf(t);
-  const meet=(prep,att)=>att?'Attended':prep?'Prepared':'Not yet';
-  const flip=prop=>()=>{if(!WK.draft) return;WK.draft[prop]=!WK.draft[prop];WK.touch();WK.paint(false);};
-  const tiles=[
-    {label:'Daily text',value:c.tx+'/7',on:c.tx>=7,go:()=>setTab('today')},
-    {label:'Bible reading',value:c.bb+'/7',on:c.bb>=7,go:()=>setTab('today')},
-    {label:'Midweek meeting',value:meet(d.mwPrep,d.mwAttend),on:!!(d.mwPrep||d.mwAttend),go:()=>openCard('df-week-c-mw')},
-    {label:'Weekend meeting',value:meet(d.wtPrep,d.weAttend),on:!!(d.wtPrep||d.weAttend),go:()=>openCard('df-week-c-we')},
-    {label:'Ministry',value:d.ministry?'Shared ✓':'Tap when you go',on:!!d.ministry,go:flip('ministry'),toggle:true}
-  ];
-  if(FAM_ON()) tiles.push({label:'Family Worship',value:d.family?'Done ✓':'Tap when done',on:!!d.family,go:flip('family'),toggle:true});
-  box.replaceChildren(el('div',{class:'wtiles',role:'group','aria-label':'This week at a glance'},tiles.map(x=>
-    el('button',{type:'button',class:'wtile'+(x.on?' on':''),'aria-pressed':x.toggle?String(!!x.on):null,onclick:x.go,disabled:future&&!/meeting/.test(x.label)},
-      el('span',{class:'wt-label',text:x.label}),el('b',{class:'wt-value',text:x.value})))));
-}
-function renderWeekLog(){
-  renderWeekExtras();
-  renderPlanBox();
-  const box=$('weekLog');
-  if(!box) return;
-  const m=eff(),start=parseKey(S.weekSel),t=todayKey();
-  let readDays=0;
-  const rows=[];
-  for(let i=0;i<7;i++){
-    const d=addDays(start,i),k=keyOf(d),day=m[k];
-    if(day&&day.bible.done) readDays++;
-    if(k>t) continue;
-    const lines=[];
-    if(day){
-      if(day.bible.ref) lines.push('Read: '+day.bible.ref);
-      if(day.bible.gems) lines.push('Gem: '+day.bible.gems);
-      if(day.bible.verse) lines.push('Verse: '+day.bible.verse);
-      if(day.bible.question) lines.push('Question: '+day.bible.question);
-    }
-    rows.push(el('button',{type:'button',class:'row',onclick:()=>openDay(k)},
-      el('div',{class:'meta'},el('span',{class:'when',text:fmtDay(d)}),day?dotsEl(day):null),
-      lines.length?lines.map(l=>el('p',{class:'snip',text:l})):el('p',{class:'snip hint',text:'No entry yet'})));
-  }
-  box.replaceChildren(
-    el('h3',{class:'subhead',text:'My week so far'}),
-    el('p',{class:'hint',text:'Bible reading days: '+readDays+' of 7. Tap a day to open it.'}),
-    el('div',{class:'rows'},rows),
-    el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',onclick:fillWeek},'Fill key scripture and question from my week')),
-    weekFillMsg?el('p',{class:'hint',text:weekFillMsg}):null);
-}
-function fillWeek(){
-  const d=WK.draft;
-  if(!d) return;
-  const m=eff(),start=parseKey(S.weekSel);
-  const keys=[];
-  for(let i=0;i<7;i++) keys.push(keyOf(addDays(start,i)));
-  let n=0;
-  const withVerse=keys.map(k=>m[k]).find(day=>day&&day.bible.verse.trim());
-  if(withVerse&&!d.keyRef.trim()){
-    d.keyRef=withVerse.bible.verse;n++;
-    if(!d.keyWhy.trim()&&withVerse.bible.verseWhy.trim()){d.keyWhy=withVerse.bible.verseWhy;n++;}
-  }
-  const q=activeItems(COLL.questions).filter(i=>i.status==='answered'&&keys.indexOf(i.fromDate)>=0).sort((a,b)=>a.createdAt-b.createdAt)[0];
-  if(q&&!d.qResearched.trim()){d.qResearched=q.text+(q.answer?'\n\nWhat I found: '+q.answer:'');n++;}
-  if(n){WK.touch();WK.paint(true);}
-  weekFillMsg=n?'Filled '+n+' empty '+(n===1?'field':'fields')+'. Put the rest in your own words.':'Nothing to fill yet. Save a verse or answer a question this week first.';
-  renderWeekLog();
-}
-function goWeek(k){S.weekSel=k;WK.load(k);MIN.load(minMonth());renderWeek();renderToday();}
+function goWeek(k){S.weekSel=k;S.stop=null;S.gemAt=0;S.moreOpen=false;WK.load(k);MIN.load(minMonth());renderWeek();renderToday();gardenSoon();}
 
 /* ---------- history ---------- */
 function renderHistory(){
@@ -2065,7 +2573,8 @@ function tally(weeks,props){
   const first=weeks.findIndex(x=>props.some(p=>x.w[p]));
   if(first<0) return null;
   let got=0,of=0;
-  weeks.slice(first).forEach(x=>{const n=props.filter(p=>x.w[p]).length;got+=n;of+=x.now?n:props.length;});
+  const off={mwAttend:'mwOff',weAttend:'weOff'};
+  weeks.slice(first).forEach(x=>{const due=props.filter(p=>!x.w[off[p]]||x.w[p]),n=due.filter(p=>x.w[p]).length;got+=n;of+=x.now?n:due.length;});
   return {got:got,of:of};
 }
 function trackRow(label,value,pct,go){
@@ -2098,9 +2607,11 @@ function renderOverview(){
   const rows=[trackRow('Whole Bible',countRead().toLocaleString()+' of '+TOTAL_CH.toLocaleString()+' chapters',100*countRead()/TOTAL_CH,()=>{B.open=null;openLib('bible');})];
   shelfBooks().filter(b=>b.toc.length&&bookDone(b)<b.toc.length).slice(0,4).forEach(b=>rows.push(trackRow(b.title,bookCount(b),100*bookDone(b)/b.toc.length,()=>openBook(b.id))));
   const week=()=>{S.weekMode='week';S.weekSel=mondayOf(todayKey());setTab('week');};
+  const grown=goodWeeks().length,trees=Math.floor(grown/4);
   const add=(label,c,unit)=>rows.push(trackRow(label,c?c.got+' of '+c.of+unit:'None marked yet',c&&c.of?100*c.got/c.of:0,week));
   add('Meetings attended',tally(weeks,['mwAttend','weAttend']),'');
   if(FAM_ON()) add('Family Worship',tally(weeks,['family']),' weeks');
+  rows.push(trackRow('My garden',grown?grown+(grown===1?' week':' weeks')+' in flower'+(trees?' · '+trees+(trees===1?' tree':' trees'):''):'Ready to plant',25*(grown%4||(grown?4:0)),openGarden));
   const months=[];
   for(let i=0;i<=new Date().getMonth();i++){const k=y+'-'+pad(i+1);months.push({now:i===new Date().getMonth(),w:(MIN.draft&&MIN.id===k?MIN.draft:MIN.map[k])||{}});}
   add('Shared in the ministry',tally(months,['shared']),' months');
@@ -2532,65 +3043,43 @@ function todayPlan(k){
   return {week:txt,today:day?day.label:''};
 }
 function isRead(g){const p=gPos(g);return (S.bible.read[String(p.bi)]||[]).indexOf(p.ch)>=0;}
-function renderPlanBox(){
-  const box=$('planBox');
-  if(!box||!WK.draft) return;
-  const wk=S.weekSel,path=readPath();
-  const pp=$('pathPick');
-  if(pp) pp.replaceChildren(pathPicker());
-  if(path==='topics'){box.replaceChildren(topicPlanner());return;}
-  const txt=path==='workbook'?pathText(wk):String(WK.draft.myReading||'').trim();
-  const kids=[];
+/* the reading plan's choices, folded up inside the Bible reading stop */
+function planTools(){
+  const wk=S.weekSel,path=readPath(),kids=[pathPicker()],t=todayKey();
+  if(path==='topics'){kids.push(topicGrid());return kids;}
   if(path==='workbook'){
-    /* the same value as the Midweek meeting card's reading box */
     const own=nz(WK.draft.reading),shared=!own&&sharedReading(wk,true);
     const inp=el('input',{type:'text',id:'wbReading',autocomplete:'off',placeholder:shared?shared.text:'For example, Isaiah 58-59'});
     inp.value=WK.draft.reading||'';
-    inp.addEventListener('input',()=>{WK.draft.reading=inp.value;WK.touch();paintControl(flatFields(WEEK_FIELDS).find(f=>f.prop==='reading'),'df-week',WK.draft.reading,true,WK.draft);});
-    inp.addEventListener('change',()=>WK.onField('reading'));
-    kids.push(labeled("This week's Meeting Workbook reading",inp));
-    kids.push(el('p',{class:'hint'},shared?['Using ',el('b',{text:shared.text}),' from ',el('b',{text:shared.name||'your group'}),'. Type your own to change it.']
-      :(own?'Shared with your groups, so only one person needs to enter it each week.':'Shared with your groups, so only one person needs to enter it.')));
-    if(!txt){box.replaceChildren(...kids);return;}
+    inp.addEventListener('input',()=>{if(WK.id!==wk){renderPath(true);return;}WK.draft.reading=inp.value;WK.touch();renderPath();paintControl(WEEK_FLAT.find(f=>f.prop==='reading'),'df-week',WK.draft.reading,true,WK.draft);});
+    inp.addEventListener('change',shareReading);
+    kids.push(labeled("This week's Meeting Workbook reading",inp),
+      el('p',{class:'hint'},shared?['Using ',el('b',{text:shared.text}),' from ',el('b',{text:shared.name||'your group'}),'. Type your own to change it.']
+        :'Shared with your groups, so only one person needs to enter it each week.'));
+  }else{
+    const inp=el('input',{type:'text',id:'myReading',autocomplete:'off',placeholder:'For example, Genesis 12-17'});
+    inp.value=WK.draft.myReading||'';
+    inp.addEventListener('input',()=>{if(WK.id!==wk){renderPath(true);return;}WK.draft.myReading=inp.value;WK.touch();renderPath();});
+    kids.push(labeled('Reading for this week',inp));
   }
-  const sug=path==='whole'?suggestReading(wk):null;
-  const useSug=()=>{if(!WK.draft||!sug) return;WK.draft.myReading=sug.text;WK.touch();WK.paint(true);renderPlanBox();renderToday();};
-  if(!txt){
-    if(sug){
-      kids.push(el('div',{class:'suggest'},
-        el('p',{class:'cap',text:'Suggested'}),
-        el('p',{class:'sugtext',text:sug.text}),
-        el('p',{class:'hint',text:(sug.clean?'Stops at a natural break, so next week starts fresh with '+sug.next+'.':'About '+Math.round(sug.pace)+' chapters, your usual pace.')}),
-        el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:useSug},'Use this'))));
-    }
-    box.replaceChildren(...kids);
-    return;
+  const txt=pathText(wk);
+  if(refChapters(txt).length){
+    const m=eff();
+    kids.push(el('div',{class:'planrows'},planDays(wk,txt).map(d=>{
+      const b=m[d.k]&&m[d.k].bible,did=!!(b&&b.done);
+      return el('button',{type:'button',class:'planrow'+(d.k===t?' now':'')+(did?' done':''),onclick:()=>openDay(d.k),disabled:d.k>t},
+        el('span',{class:'pday',text:fmtDay(parseKey(d.k))}),
+        el('span',{class:'pplan',text:d.label||'Catch up or review'}),
+        el('span',{class:'pdone'+(did?' on':'')},did?svg(ICON_CHECK):null,el('span',{text:b&&b.ref?b.ref:did?'Done':d.k===t?'Today':''})));
+    })));
   }
-  const chs=refChapters(txt);
-  if(!chs.length){box.replaceChildren(el('p',{class:'hint',text:'Write it like "Genesis 12-17" so the app can plan your days.'}));return;}
-  const read=chs.filter(isRead).length,pct=Math.round(100*read/chs.length);
-  kids.push(el('div',{class:'planprog'},
-    el('div',{class:'pbar big',role:'img','aria-label':pct+' percent read'},el('i',{style:'width:'+pct+'%'})),
-    el('span',{class:'planpct',text:read+' of '+chs.length+' chapters'+(read===chs.length?' · done!':'')})));
-  const m=eff(),t=todayKey();
-  kids.push(el('div',{class:'planrows'},planDays(wk,txt).map(d=>{
-    const day=m[d.k],b=day&&day.bible;
-    const did=!!(b&&b.done);
-    const status=b&&b.ref?b.ref:(did?'Done':(d.k<t?'Not logged':(d.k===t?'Today':'')));
-    return el('button',{type:'button',class:'planrow'+(d.k===t?' now':'')+(did?' done':''),onclick:()=>openDay(d.k),disabled:d.k>t},
-      el('span',{class:'pday',text:fmtDay(parseKey(d.k))}),
-      el('span',{class:'pplan',text:d.label||'Catch up or review'}),
-      el('span',{class:'pdone'+(did?' on':'')},did?svg(ICON_CHECK):null,el('span',{text:status})));
-  })));
   /* what comes after this week */
-  const nk=keyOf(addDays(parseKey(wk),7)),nw=weekDoc(nk);
-  const maxWk=keyOf(addDays(parseKey(mondayOf(t)),7));
-  const nextTxt=nw&&nz(nw.myReading);
-  const up=nextTxt?{text:nextTxt,planned:true}:suggestReading(nk);
-  if(path==='whole'&&up&&up.text) kids.push(el('p',{class:'upnext'},
-    el('span',{text:up.planned?'Next week: ':'Up next: '}),el('b',{text:up.text}),' ',
-    nk<=maxWk?el('button',{type:'button',class:'link',onclick:()=>goWeek(nk)},up.planned?'Open':'Plan next week'):null));
-  box.replaceChildren(...kids);
+  const nk=keyOf(addDays(parseKey(wk),7)),nw=weekDoc(nk),planned=nw&&nz(nw.myReading);
+  const up=planned?{text:planned}:suggestReading(nk);
+  if(path==='whole'&&txt&&up&&up.text) kids.push(el('p',{class:'upnext'},
+    el('span',{text:planned?'Next week: ':'Up next: '}),el('b',{text:up.text}),' ',
+    nk<=keyOf(addDays(parseKey(mondayOf(t)),7))?el('button',{type:'button',class:'link',onclick:()=>openStop('read',nk)},planned?'Open':'Plan next week'):null));
+  return kids;
 }
 
 /* which topic readings are done, and the day each was ticked: {"0":"2026-11-10"} */
@@ -2622,10 +3111,24 @@ function saveBible(){
   try{if(window.SLG) window.SLG.progressChanged();}catch(e){}
 }
 function setBookRead(i,set){
+  if(!bibleReady()) return;
+  const had=S.bible.read[String(i)]||[];
   if(set.size) S.bible.read[String(i)]=Array.from(set).sort((a,b)=>a-b);
   else delete S.bible.read[String(i)];
   saveBible();
+  noteReading(had.some(c=>!set.has(c))?had.filter(c=>!set.has(c)).map(c=>gIndex(i,c)):null);
   renderBible();
+}
+/* false until the saved read-through has arrived, so an early tap can never replace it with a blank one */
+function bibleReady(){
+  if(S.bibleSeen) return true;
+  setStatus('Still loading your entries. Try again in a moment.');
+  return false;
+}
+function setChapter(g,on){
+  const p=gPos(g),set=new Set(S.bible.read[String(p.bi)]||[]);
+  if(on) set.add(p.ch); else set.delete(p.ch);
+  if(set.size) S.bible.read[String(p.bi)]=Array.from(set).sort((a,b)=>a-b); else delete S.bible.read[String(p.bi)];
 }
 function toggleCh(i,ch){
   const cur=new Set(S.bible.read[String(i)]||[]);
@@ -2633,6 +3136,7 @@ function toggleCh(i,ch){
   setBookRead(i,cur);
 }
 function newRound(){
+  if(!bibleReady()) return;
   S.bible.rounds=(S.bible.rounds||0)+1;
   S.bible.read={};
   saveBible();
@@ -2736,15 +3240,18 @@ function renderBook(box){
     el('button',{type:'button',class:'btn ghost',onclick:()=>setBookRead(i,new Set())},'Clear this book')));
 }
 function onProgress(snap){
+  onGarden(snap);
+  const first=!S.bibleSeen;
+  S.bibleSeen=S.mode==='local'||!snap.metadata.fromCache||snap.docs.some(x=>x.id==='bible')||S.bibleSeen;
   const d=snap.docs.find(x=>x.id==='bible');
   const queued=window.DSL.outbox().find(x=>x.coll==='progress'&&x.id==='bible');
   if(queued&&queued.data)S.bible=normBible(queued.data);
   else if(d&&!pending.has('progress/bible')&&!writing) S.bible=normBible(d.data());
   const pathKey=[S.bible.path,S.bible.topic,JSON.stringify(S.bible.topicDone||{}),S.bible.memorial].join('|');
-  if(pathKey!==S.pathKey){S.pathKey=pathKey;if(WK.draft) WK.paint(false);paintHabits();renderToday();}
+  if(pathKey!==S.pathKey||(first&&S.bibleSeen)){S.pathKey=pathKey;if(WK.draft) WK.paint(false);paintHabits();renderToday();}
   if(S.tab==='library'&&S.lib==='bible') renderBible();
   if(S.tab==='review'&&S.rev==='overview') renderOverview();
-  if(S.tab==='week') renderPlanBox();
+  renderPath();
 }
 
 const BOOK_KEYS=BOOKS.map(b=>normBook(b[0]));
@@ -2803,13 +3310,14 @@ function rangeText(chs){
 /* checking off Bible reading also counts those chapters in the read-through and the week's plan */
 function markReadQuiet(text){
   const r=parseRef(text);
-  if(!r.out.length) return;
+  if(!r.out.length||!bibleReady()) return;
   r.out.forEach(o=>{
     const set=new Set(S.bible.read[String(o.bi)]||[]);
     o.chapters.forEach(c=>set.add(c));
     S.bible.read[String(o.bi)]=Array.from(set).sort((a,b)=>a-b);
   });
   saveBible();
+  noteReading();
 }
 function markChapters(){
   const msg=$('markmsg');
@@ -2858,7 +3366,7 @@ function renderWeekReview(){
   if(!box||!WK.draft) return;
   const qs=String(WK.draft.reviewQs||'').split('\n').map(x=>x.trim()).filter(Boolean);
   const ai=aiReady();
-  box.replaceChildren(
+  fill(box,
     el('p',{class:'hint',text:ai?'Questions are written from your notes for this week.':'These questions come from your notes. For questions written by AI, add an API key under Settings.'}),
     qs.length?el('ol',{class:'qlist'},qs.map(q=>el('li',{text:q}))):null,
     el('div',{class:'actions'},el('button',{type:'button',class:'btn ghost',id:'askWeek',onclick:askWeek},qs.length?'Ask 3 new questions':'Ask me 3 questions about my week')));
@@ -2904,20 +3412,19 @@ function renderSunBanner(){
   if(!b) return;
   const wk=mondayOf(todayKey());
   const w=(WK.draft&&WK.draft.start===wk)?WK.draft:WK.map[wk];
-  const done=!!(w&&String(w.reviewAns||'').trim());
+  const done=!!w&&has('reviewAns','jehovah','application','lookNext')(w);
   const nk=keyOf(addDays(parseKey(wk),7)),nw=weekDoc(nk);
   const planned=!!(nw&&String(nw.myReading||'').trim());
   const dow=new Date().getDay();
   const showReview=dow===0&&!done,showPlan=(dow===0||dow===6)&&!planned;
   if(S.sel!==todayKey()||!(showReview||showPlan)){b.hidden=true;return;}
   b.hidden=false;
-  b.replaceChildren(el('p',{text:showReview?"It's Sunday. Finish your weekly summary and review"+(showPlan?", and plan next week's reading.":'.'):"Plan next week's Bible reading."}),
+  b.replaceChildren(el('p',{text:showReview?"It's Sunday. Look back on your week"+(showPlan?", and plan next week's reading.":'.'):"Plan next week's Bible reading."}),
     el('div',{class:'actions'},
       showReview?el('button',{type:'button',class:'btn',onclick:()=>{
-        S.weekSel=wk;setTab('week');
-        openCard('df-week-c-rev');
+        openStop('look');
       }},'Open this week'):null,
-      showPlan?el('button',{type:'button',class:showReview?'btn ghost':'btn',onclick:()=>{S.weekSel=nk;setTab('week');}},'Plan next week'):null));
+      showPlan?el('button',{type:'button',class:showReview?'btn ghost':'btn',onclick:()=>openStop('read',nk)},'Plan next week'):null));
 }
 
 /* ---------- verse review ---------- */
@@ -3007,10 +3514,11 @@ function collectBackup(){
   Object.values(S.quizzes).forEach(d=>add('quizzes',d.id,d));
   Object.values(COLL).forEach(st=>{Object.values(st.items).forEach(d=>add(st.cfg.coll,d.id,d));if(st.draft&&st.draft.updatedAt)add(st.cfg.coll,st.draft.id,st.draft);});
   add('progress','bible',S.bible);
+  if(S.garden.updatedAt)add('progress','garden',S.garden);
   window.DSL.outbox().forEach(x=>{
     if(x.data===null){docs.delete(x.coll+'/'+x.id);return;}
     const had=docs.get(x.coll+'/'+x.id);
-    add(x.coll,x.id,x.merge&&had?Object.assign({},had.data,x.data):x.data);
+    add(x.coll,x.id,x.merge&&had?window.DSL.mergeParts(had.data,x.data):x.data);
   });
   pending.forEach(x=>{if(x.payload!==null)add(x.coll,x.id,x.payload);else docs.delete(x.coll+'/'+x.id);});
   return {app:'study-log',version:1,exportedAt:new Date().toISOString(),docs:[...docs.values()]};
@@ -3020,7 +3528,25 @@ function importDocs(list){
   let n=0;
   list.forEach(x=>{
     if(x&&typeof x.coll==='string'&&typeof x.id==='string'&&x.id&&allowed.has(x.coll)&&x.data&&typeof x.data==='object'){
-      enqueue(x.coll,x.id,x.data);
+      /* flowers and trees already in the garden stay when an older backup is restored */
+      if(x.coll==='progress'&&x.id==='garden'){S.garden=normGarden(Object.assign({},S.garden,x.data));enqueue('progress','garden',clone(S.garden),x.data);}
+      else{
+        /* shown at once as well: with no connection nothing else would, and the next edit to the
+           old copy would undo the restore */
+        const form=[WK,MO,MIN].find(st=>st.coll===x.coll),list=Object.values(COLL).find(st=>st.cfg.coll===x.coll);
+        if(x.coll==='days'){S.days[x.id]=normDay(clone(x.data),x.id);dayGuess.delete(x.id);}
+        else if(form) form.map[x.id]=form.norm(clone(x.data),x.id);
+        else if(x.coll==='quizzes') S.quizzes[x.id]=normQuiz(clone(x.data),x.id);
+        else if(list){
+          const it=list.items[x.id]=list.cfg.norm(clone(x.data),x.id);
+          if(list.draft&&list.draft.id===x.id){
+            clearTimeout(list.timer);list.timer=null;list.draft=clone(it);list.base=clone(it);
+            if(list.cfg.key==='lessons') paintLesson(false);else paintEditor(list,false);
+          }
+        }
+        else if(x.coll==='progress'&&x.id==='bible') S.bible=normBible(clone(x.data));
+        enqueue(x.coll,x.id,x.data);
+      }
       n++;
     }
   });
@@ -3311,8 +3837,9 @@ function weekSection(D){
   cb.addEventListener('change',()=>{D.saveSettings({showFamily:cb.checked});WK.paint(false);});
   return el('section',{class:'setsec'},
     el('h3',{text:'Week page'}),
+    daysPicker(),
     el('div',{class:'checkrow'},cb,el('label',{for:'s-family',text:'Show Family Worship'})),
-    el('p',{class:'hint',text:'Turn this off if Family Worship does not apply to you. This is saved on this device.'}));
+    el('p',{class:'hint',text:'Turn this off if Family Worship does not apply to you. This one is saved on this device only.'}));
 }
 /* ---------- privacy lock ----------
    A PIN screen over the app when it opens or comes back after a while. It keeps notes private
@@ -3447,12 +3974,14 @@ function showSyncNote(note){
 function setTab(t){
   S.tab=t;
   document.body.dataset.view=t;
+  document.body.dataset.week=t==='week'?(S.weekMode||'week'):'';
   paintTitle();
   document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===t)));
   ['today','week','groups','library','review','settings'].forEach(x=>{$('view-'+x).hidden=x!==t;});
   flushAll();
   if(t==='today') renderHome();
-  if(t==='week'){WK.load(S.weekSel);MIN.load(minMonth());renderWeek();}
+  if(t==='week'){S.stop=null;WK.load(S.weekSel);MIN.load(minMonth());renderWeek();}
+  gardenSoon();
   if(t==='library') showLib();
   if(t==='review') showRev();
   if(t==='settings') renderSettings();
@@ -3488,7 +4017,9 @@ function onDays(snap){
   if(S.studyCredit) creditStudy(S.studyCredit);
   renderToday();
   if(S.tab==='review'){renderMastStats();if(S.rev==='overview') renderOverview();}
-  if(S.tab==='week') renderWeekLog();
+  renderPath();
+  if(S.tab==='week'&&S.weekMode==='month') renderMonthGlance();
+  gardenSoon();
   if(S.tab==='review'&&S.rev==='history') renderHistory();
   if(S.tab==='review'&&S.rev==='month') renderMonth();
   if(S.tab==='library'&&COLL[S.lib]) renderColl(COLL[S.lib]);
@@ -3501,6 +4032,7 @@ function onWeeks(snap){
   renderToday();
   if(S.tab==='review'&&S.rev==='overview') renderOverview();
   if(S.tab==='week') renderWeek();
+  gardenSoon();
 }
 function onMonths(snap){
   const m={};
@@ -3573,6 +4105,7 @@ async function dtLoadAll(){
     all.forEach(y=>{if(y&&y.year&&y.days) DT.years[y.year]=y;});
   }catch(e){}
   DT.ready=true;
+  fillLater();
   renderDailyCard();
   paintHabits();
   paintDtHints();
@@ -3815,13 +4348,14 @@ const PATH_NOTE={
   workbook:"The weekly Bible reading from the Meeting Workbook, spread over the week.",
   topics:'A few days of short readings on one topic at a time.'};
 function setPath(v){
-  if(readPath()===v) return;
+  if(readPath()===v||!bibleReady()) return;
   S.bible.path=v;
   saveBible();
   afterPathChange();
 }
 function afterPathChange(){
-  if(WK.draft) WK.paint(true); else renderPlanBox();
+  S.planOpen=true;
+  if(WK.draft) WK.paint(true);
   paintHabits();
   renderToday();
   if(S.tab==='settings'){const b=$('pathSection');if(b) b.replaceWith(pathSection());}
@@ -3844,57 +4378,49 @@ function topicNext(ti){
   return -1;
 }
 function pickTopic(id){
+  if(!bibleReady()) return;
   S.bible.topic=id;S.bible.topicStart=todayKey();S.bible.topicDone={};
   saveBible();
   afterPathChange();
 }
-function markTopic(i,on){
+/* k is the day that gets the credit: the open day on Today, the real today on Week */
+function markTopic(i,on,k){
   const ti=topicInfo();
-  if(!ti) return;
+  if(!ti||!bibleReady()) return;
+  k=k||draft.date;
   const m=Object.assign({},S.bible.topicDone||{});
-  if(on) m[String(i)]=draft.date; else delete m[String(i)];
+  if(on) m[String(i)]=k; else delete m[String(i)];
   S.bible.topicDone=m;
   saveBible();
-  if(on&&!draft.bible.done){
-    draft.bible.done=true;
-    if(!draft.bible.ref.trim()) draft.bible.ref=ti.t.days[i][0];
-    touchDay();paintHabits();renderProgress();renderStreaks();
-  }
-  renderPlanBox();renderTodayChapters();
+  noteReading(on?null:ti.t.days[i][0]);
+  const day=eff()[k];
+  if(on&&!(day&&day.bible.done)) setDay(k,'bible',Object.assign({done:true},day&&nz(day.bible.ref)?{}:{ref:ti.t.days[i][0]}));
+  renderPath();renderTodayChapters();
 }
-function topicRow(ti,i,idp){
+function topicRow(ti,i,idp,k){
   const d=ti.t.days[i],id=idp+i,cb=el('input',{type:'checkbox',id:id}),r=findRefs(d[0])[0];
   cb.checked=ti.done.has(i);
-  cb.addEventListener('change',()=>markTopic(i,cb.checked));
+  cb.addEventListener('change',()=>{markTopic(i,cb.checked,k);cb.checked=topicInfo().done.has(i);});
   return el('div',{class:'chrow'},cb,el('label',{for:id},el('span',{text:d[0]}),el('small',{class:'chsub',text:'Day '+(i+1)+' · '+d[1]})),
     r?el('a',{class:'reflink',href:refHref(r)},'Open'):null);
 }
-function topicPlanner(){
+function topicGrid(){
   const ti=topicInfo();
-  const grid=el('div',{class:'topics',role:'group','aria-label':'Topics'},TOPICS.map(t=>el('button',{type:'button',class:'topic','aria-pressed':String(!!ti&&ti.t.id===t.id),
+  return el('div',{class:'topics',role:'group','aria-label':'Topics'},TOPICS.map(t=>el('button',{type:'button',class:'topic','aria-pressed':String(!!ti&&ti.t.id===t.id),
     onclick:()=>{if(!ti||ti.t.id!==t.id) pickTopic(t.id);}},t.label)));
-  if(!ti) return el('div',{class:'topicwrap'},el('p',{class:'hint',text:"What's on your mind? Pick a topic. Each one is five days of short readings."}),grid);
-  const n=ti.t.days.filter((d,i)=>ti.done.has(i)).length;
-  return el('div',{class:'topicwrap'},grid,
-    el('div',{class:'topiccard'},
-      el('p',{class:'cap',text:ti.t.label+' · '+n+' of '+ti.t.days.length+' read'}),
-      el('p',{class:'hint',text:ti.t.about}),
-      el('div',{class:'todaych'},ti.t.days.map((d,i)=>topicRow(ti,i,'tp-'))),
-      n===ti.t.days.length?el('p',{class:'hint',text:'Topic finished. Pick another one when you are ready.'}):null,
-      el('a',{class:'link',href:'https://www.jw.org/en/search/?q='+encodeURIComponent(ti.t.q),target:'_blank',rel:'noopener'},'Read more on this topic at jw.org')));
 }
 /* Today's box on the topic path: the next reading, or a nudge to pick a topic */
 function topicToday(){
   const ti=topicInfo();
   if(!ti) return [el('p',{class:'boxlabel',text:"Today's reading"}),
     el('p',{class:'hint',text:'You are reading by topic. Pick a topic to start.'}),
-    el('button',{type:'button',class:'btn ghost',style:'align-self:flex-start',onclick:()=>{setTab('week');const c=$('planCard');if(c) c.scrollIntoView({block:'start'});}},'Pick a topic')];
+    el('button',{type:'button',class:'btn ghost',style:'align-self:flex-start',onclick:()=>openStop('read')},'Pick a topic')];
   /* the reading ticked on this day stays put; otherwise the next one not read yet */
   const ticked=Object.keys(ti.on).find(x=>ti.on[x]===draft.date);
   const i=ticked!=null?Number(ticked):topicNext(ti);
   if(i<0) return [el('p',{class:'boxlabel',text:ti.t.label}),
     el('p',{class:'hint',text:'You finished this topic.'}),
-    el('button',{type:'button',class:'btn ghost',style:'align-self:flex-start',onclick:()=>{setTab('week');const c=$('planCard');if(c) c.scrollIntoView({block:'start'});}},'Pick the next topic')];
+    el('button',{type:'button',class:'btn ghost',style:'align-self:flex-start',onclick:()=>openStop('read')},'Pick the next topic')];
   return [el('p',{class:'boxlabel',text:"Today's reading · "+ti.t.label}),el('div',{class:'todaych'},topicRow(ti,i,'tt-'))];
 }
 /* In the weeks before the Memorial, the daily text book lists a Bible reading for each day */
@@ -3936,7 +4462,7 @@ function renderTodayChapters(){
   if(!chs.length){
     /* nothing planned for this week yet: one tap to the plan */
     const plan=mondayOf(draft.date)===mondayOf(todayKey())&&!pathText(mondayOf(draft.date))
-      ?el('button',{type:'button',class:'btn ghost',onclick:()=>{S.weekSel=mondayOf(todayKey());setTab('week');}},"Plan this week's reading"):null;
+      ?el('button',{type:'button',class:'btn ghost',onclick:()=>openStop('read')},"Plan this week's reading"):null;
     box.replaceChildren(...[plan,memo].filter(Boolean));return;
   }
   box.replaceChildren(el('p',{class:'boxlabel',text:"Today's chapters"}),
@@ -3944,10 +4470,10 @@ function renderTodayChapters(){
       const id='tch-'+g,cb=el('input',{type:'checkbox',id:id});
       cb.checked=isRead(g);
       cb.addEventListener('change',()=>{
-        const p=gPos(g),set=new Set(S.bible.read[String(p.bi)]||[]);
-        if(cb.checked) set.add(p.ch); else set.delete(p.ch);
-        if(set.size) S.bible.read[String(p.bi)]=Array.from(set).sort((a,b)=>a-b); else delete S.bible.read[String(p.bi)];
+        if(!bibleReady()){cb.checked=!cb.checked;return;}
+        setChapter(g,cb.checked);
         saveBible();
+        noteReading(cb.checked?null:[g]);
         if(chs.every(isRead)&&!draft.bible.done){
           draft.bible.done=true;
           if(!draft.bible.ref.trim()) draft.bible.ref=rangeLabel(chs[0],chs[chs.length-1]);
@@ -3959,9 +4485,41 @@ function renderTodayChapters(){
     offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);expanded.add('bible');paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?')||'',memo||'');
 }
 const dtLine=d=>d.quote+'—'+d.ref+(/[.!?]$/.test(d.ref)?'':'.');
+/* Filling a box in for someone waits until the saved day is here, so it can never replace what
+   they wrote in it on another device. What is waiting is remembered on this device, so a morning
+   without a connection catches up later, even after the app was closed. */
+function waitFill(habit){
+  const w=clone(window.DSL.settings.fillWait||{});
+  w[draft.date]=Object.assign({},w[draft.date],{[habit]:1});
+  window.DSL.saveSettings({fillWait:w});
+}
+function fillPlanRef(){
+  if(draft.bible.ref.trim()) return;
+  if(!dayKnown(draft.date)){waitFill('bible');return;}
+  const pl=todayPlan(draft.date);
+  if(pl&&pl.today) draft.bible.ref=pl.today;
+}
+function fillLater(){
+  const w=window.DSL.settings.fillWait;
+  if(!w||!Object.keys(w).length||!S.fresh||!allLoaded()||!S.bibleSeen||!DT.ready||writing||pending.size||dayTimer!==null) return;
+  window.DSL.saveSettings({fillWait:{}});
+  Object.keys(w).sort().forEach(k=>{
+    const day=eff()[k];
+    if(!day) return;
+    if(w[k].text&&hasContent(day.text)&&!day.text.vtext.trim()){
+      const d=dtFor(k);
+      if(d) setDay(k,'text',Object.assign({vtext:dtLine(d)},day.text.ref.trim()?{}:{ref:d.ref}));
+    }
+    if(w[k].bible&&day.bible.done&&!day.bible.ref.trim()){
+      const pl=todayPlan(k);
+      if(pl&&pl.today){setDay(k,'bible',{ref:pl.today});markReadQuiet(pl.today);}
+    }
+  });
+}
 function fillDtScripture(){
   const d=dtFor(draft.date),t=draft.text;
   if(!d||t.vtext.trim()) return false;
+  if(!dayKnown(draft.date)){waitFill('text');return false;}
   if(!t.ref.trim()) t.ref=d.ref;
   t.vtext=dtLine(d);
   return true;
@@ -4146,7 +4704,7 @@ function updateSyncStatus(){
 function overlayOutbox(coll,map,norm){
   window.DSL.outbox().filter(x=>x.coll===coll).forEach(x=>{
     if(x.data===null){delete map[x.id];return;}
-    const data=x.merge&&map[x.id]?Object.assign({},map[x.id],x.data):x.data;
+    const data=x.merge&&map[x.id]?window.DSL.mergeParts(map[x.id],x.data):x.data;
     map[x.id]=norm?norm(data,x.id):data;
   });
   return map;
@@ -4208,10 +4766,30 @@ function openTarget(src){
     if(src.coll==='books'){openBook(src.id);return;}
     if(src.coll==='lessons'){openBook(st.items[src.id].book,st.items[src.id].item);return;}
     S.lib=st.cfg.key;setTab('library');openItem(st,src.id);return;}
-  if(src.coll==='weeks'){S.weekSel=src.id;setTab('week');return;}
+  if(src.coll==='weeks'){openWeekNote(src);return;}
   if(src.coll==='months'){S.monthSel=src.id;S.rev='month';setTab('review');return;}
-  if(src.coll==='ministry'){S.weekSel=mondayOf(src.id+'-01');setTab('week');return;}
+  if(src.coll==='ministry'){openMinistry(src.id);return;}
   if(src.coll==='quizzes'){const q=S.quizzes[src.id];if(q){S.rev='month';S.monthSel=q.date.slice(0,7);setTab('review');}}
+}
+/* opens a week where its note is: on the stop that holds it, or in the fold below */
+function openWeekNote(src){
+  const w=(WK.id===src.id&&WK.draft)||WK.map[src.id]||{},q=String(src.q||'').toLocaleLowerCase();
+  const texts=WEEK_FLAT.filter(f=>f.type!=='check'&&f.type!=='select'&&nz(w[f.prop])),inPath=f=>PATH_FIELDS.some(x=>x.prop===f.prop);
+  const hit=texts.find(f=>f.prop===src.prop)||(q&&texts.find(f=>String(w[f.prop]).toLocaleLowerCase().includes(q)))||texts.find(inPath);
+  S.weekMode='week';S.weekSel=src.id;S.moreOpen=!hit||!inPath(hit)?weekHasMore(w):false;
+  setTab('week');
+  if(!hit) return;
+  if(!inPath(hit)){
+    const card=WEEK_FIELDS.find(g=>g.gid&&flatFields([g]).some(f=>f.prop===hit.prop));
+    if(card) openCard('df-week-c-'+card.gid);
+    const i=$('df-week-'+hit.prop);if(i) i.scrollIntoView({block:'center'});
+    return;
+  }
+  const look=LOOK.indexOf(hit.prop);
+  if(look>=0){S.stop='look';S.lookQ=look;S.lookWeek=src.id;}
+  else{S.stop=Object.keys(NOTE_OF).find(k=>NOTE_OF[k]===hit.prop)||'read';if(S.stop==='read') S.planOpen=true;}
+  renderPath(true);
+  const i=$('wkp-'+hit.prop);if(i) i.scrollIntoView({block:'center'});
 }
 function searchRecords(){
   const records=[];
@@ -4224,7 +4802,7 @@ function searchRecords(){
     label:st.cfg.plural,text:st.cfg.search(item),updatedAt:item.updatedAt})));
   [[WK,'Week'],[MO,'Month'],[MIN,'Ministry']].forEach(([st,label])=>{
     const map={...st.map};if(st.draft&&st.draft.updatedAt)map[st.id]=st.draft;
-    Object.entries(map).forEach(([id,item])=>records.push({src:{coll:st.coll,id},title:label+' · '+id,label,text:Object.values(item).filter(x=>typeof x==='string').join('\n'),updatedAt:item.updatedAt}));
+    Object.entries(map).forEach(([id,item])=>records.push({src:{coll:st.coll,id},title:label+' · '+(st===WK?fmtShort(parseKey(id))+' – '+fmtShort(addDays(parseKey(id),6)):id),label,text:Object.values(item).filter(x=>typeof x==='string').join('\n'),updatedAt:item.updatedAt}));
   });
   Object.values(S.quizzes).forEach(q=>records.push({src:{coll:'quizzes',id:q.id},title:'Quiz · '+q.date,label:'Quiz',text:q.results.map(x=>String((x&&x.q)||'')).join('\n'),updatedAt:q.updatedAt}));
   return records.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
@@ -4239,7 +4817,7 @@ function openSearch(){
     const q=input.value.trim().toLocaleLowerCase();
     const found=searchRecords().filter(r=>!q||(r.title+' '+r.label+' '+r.text).toLocaleLowerCase().includes(q));
     count.textContent=!allLoaded()?'Loading your collection…':found.length+' matching entries';
-    rows.replaceChildren(...found.map(r=>el('button',{type:'button',class:'row',onclick:()=>{dialog.close();openTarget(r.src);}},
+    rows.replaceChildren(...found.map(r=>el('button',{type:'button',class:'row',onclick:()=>{dialog.close();openTarget(Object.assign({q:q},r.src));}},
       el('p',{class:'cap',text:r.label}),el('h3',{text:r.title||'Untitled'}),el('p',{class:'snip',text:searchSnippet(r.text,q)}))));
     if(!found.length) rows.append(el('p',{class:'empty-note',text:q?'No matching notes. Try another word or scripture.':'Your notes will appear here as you study.'}));
   };
@@ -4317,6 +4895,13 @@ function openWriting(session){
     links,message,el('div',{class:'writing-footer'},
       el('button',{type:'button',class:'link',onclick:()=>downloadText('# '+(title.value||'Study note')+'\n\n'+meta.textContent+'\n\n'+(reference?reference.value+'\n\n':'')+ta.value,'study-note.md','text/markdown')},'Export note'),
       !isDay?el('button',{type:'button',class:'link danger',onclick:()=>{if(confirm('Move this note to Trash? You can restore it later.')){deleteItem(st);dialog.close();}}},'Move to Trash'):null,close));
+  /* notes from another device reach the open page too */
+  if(isDay) session.refresh=()=>{
+    if(draft.date!==src.id) return;
+    setBox(title,String(item().ref||''));setBox(ta,String(item()[bodyKey]||''));
+    ['apply','question'].forEach(p=>{const t=$('w-'+p);if(t) setBox(t,String(item()[p]||''));});
+    paintLinks();
+  };
   document.body.append(dialog);dialog.showModal();paintLinks();
   dialog.addEventListener('close',()=>{
     flushAll();if(isDay){paintHabits(true);renderToday();}else{
@@ -4324,6 +4909,7 @@ function openWriting(session){
       renderColl(st);renderHome();
     }
     dialog.remove();if(writingDialog===dialog){writingDialog=null;writingSession=null;}
+    newDay();
   });
   ta.focus();
 }
@@ -4353,7 +4939,7 @@ function renderConnections(box,item,src,touch){
   });
   box.replaceChildren(el('h3',{text:'Connected thoughts'}),
     ...links.map(link=>el('div',{class:'connection-row'},el('button',{type:'button',class:'link',onclick:()=>openTarget(link)},sourceLabel(link)),
-      el('button',{type:'button',class:'link',onclick:()=>{item.links=links.filter(x=>!sameLink(x,link));touch();renderConnections(box,item,src,touch);},'aria-label':'Remove connection to '+sourceLabel(link)},'Remove'))),
+      el('button',{type:'button',class:'link',onclick:()=>{item.links=validLinks(item.links).filter(x=>!sameLink(x,link));touch();renderConnections(box,item,src,touch);},'aria-label':'Remove connection to '+sourceLabel(link)},'Remove'))),
     ...backlinks.map(r=>el('button',{type:'button',class:'link',onclick:()=>openTarget(r.src)},'Linked from '+r.title)),
     el('button',{type:'button',class:'btn ghost',onclick:()=>pickConnection(src,link=>{addConnection(item,link);touch();renderConnections(box,item,src,touch);})},'Connect another note'));
 }
@@ -4432,6 +5018,10 @@ $('mnext').appendChild(svg(ICON_RIGHT));
 $('prev').addEventListener('click',()=>goTo(keyOf(addDays(parseKey(S.sel),-7))));
 $('next').addEventListener('click',()=>{const t=todayKey();if(S.sel<t){const k=keyOf(addDays(parseKey(S.sel),7));goTo(k<t?k:t);}});
 $('jumpToday').addEventListener('click',()=>goTo(todayKey()));
+$('wkVerse').href=refHref(findRefs('Proverbs 4:18')[0]);
+$('wkMonth').addEventListener('click',()=>{S.glanceMonth=null;setWeekMode('month');});
+$('wkGarden').addEventListener('click',openGarden);
+$('wkLook').addEventListener('click',()=>{S.stop='look';S.lookQ=null;renderPath(true);$('wkPanel').scrollIntoView({block:'nearest'});});
 $('wprev').addEventListener('click',()=>goWeek(keyOf(addDays(parseKey(S.weekSel),-7))));
 $('wnext').addEventListener('click',()=>{if(S.weekSel<keyOf(addDays(parseKey(mondayOf(todayKey())),7))) goWeek(keyOf(addDays(parseKey(S.weekSel),7)));});
 $('mprev').addEventListener('click',()=>goMonth(-1));
@@ -4452,23 +5042,27 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') r.update().catch(()=>{});});
   }).catch(()=>{});
 }
-document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
+document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.addEventListener('click',()=>{if(S.weekMode==='garden') S.weekMode='week';setTab(b.dataset.tab);}));
 $('histSearch').addEventListener('input',e=>{S.hq=e.target.value;S.histLimit=30;renderHistory();});
 $('more').addEventListener('click',()=>{S.histLimit+=30;renderHistory();});
+/* a new day began while the app was open; an open writer finishes the day it was opened on first */
+function newDay(){
+  const t=todayKey();
+  if(t===lastToday||(writingDialog&&writingDialog.open)) return;
+  const wasToday=draft.date===lastToday&&dayTimer===null;
+  lastToday=t;
+  if(wasToday) goTo(t); else renderToday();
+}
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible'){flushAll();return;}
-  const t=todayKey();
-  if(t!==lastToday){
-    const wasToday=draft.date===lastToday&&dayTimer===null;
-    lastToday=t;
-    if(wasToday) goTo(t); else renderToday();
-  }
+  newDay();
 });
 
 /* ---------- start ---------- */
 COLL_CFG.forEach(setupColl);
 B.ui=el('div',{class:'view',hidden:true});
 $('libBody').append(B.ui);
+/* built once the path's own boxes exist */
 WK.build($('weekForm'));
 MIN.build($('ministryForm'));
 MO.build($('monthForm'));
@@ -4480,7 +5074,7 @@ applyDisplay();
 setupLock();
 if(window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyDisplay);
 setupFormatting();
-setupMonthGlance();
+setupWeek();
 dtLoadAll();
 buildHabits();
 placeToday();
@@ -4501,8 +5095,9 @@ window.SLAPP={el:el,svg:svg,ICON_LEFT:ICON_LEFT,ICON_RIGHT:ICON_RIGHT,$:$,todayK
     const p=readPath(),ti=topicInfo();
     return {path:p,label:p==='topics'?(ti?'Topic: '+ti.t.label:'Reading by topic'):p==='workbook'?'Meeting Workbook reading':'Reading the whole Bible',read:countRead(),total:TOTAL_CH};
   },
+  openStop:openStop,
   openDay:(k,habit)=>{setTab('today');openTarget({coll:'days',id:k,habit:habit||'text'});},
-  refreshPlan:()=>{if(S.tab==='week') renderPlanBox();renderToday();renderTodayChapters();},
+  refreshPlan:()=>{renderPath();renderToday();renderTodayChapters();},
   goSettings:id=>{setTab('settings');const b=$(id);if(b) b.scrollIntoView({block:'start'});}
 };
 
@@ -4527,7 +5122,7 @@ window.SLAPP={el:el,svg:svg,ICON_LEFT:ICON_LEFT,ICON_RIGHT:ICON_RIGHT,$:$,todayK
     const query=S.root.collection(coll).orderBy(field,'desc');
     const receive=s=>{
       if(S.mode==='local'||!s.metadata.fromCache)loadedCollections.add(coll);
-      ok(s);renderHome();
+      ok(s);renderHome();fillLater();
       if(activeSearchRender)activeSearchRender();
     };
     if(S.mode==='cloud')query.onSnapshot({includeMetadataChanges:true},receive,onErr);

@@ -15,6 +15,15 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - The week across the top of Today shows each day: gold when all three sections are done, outlined when some are. Tap a day to open it; the arrows move a week at a time.
 - Streaks and daily completion tracking are shown by default; either can be turned off in Settings.
 
+## Week and the garden
+
+- **Week** is a path toward sunrise (Proverbs 4:18): daily text, Bible reading, then the meetings, Family Worship and ministry in the order of the days chosen under **Choose my days** (also in Settings; the days sync). Rings fill as steps are done and the sky brightens with them. Nothing is ever marked as missed; an open step says "Still open".
+- Tapping a day or a chapter on Week writes to the same records as Today. Only the changed boxes of a day or week are saved, so two devices, or a tap made while notes are still loading, never blank each other.
+- **More for this week** holds the workbook reading, assignment, public talk notes, monthly report and questions about the week. Boxes from earlier versions of the page appear there, still editable, on weeks where something was written in them (`old:true` in `WEEK_FIELDS`). Never remove a field from `WEEK_FIELDS` or `PATH_FIELDS` in `app.js`: what is not listed there is not loaded, searched or backed up.
+- **My garden** grows from weeks with the reading finished, "Studied" ticked for both meetings (or marked as having no meeting) and the daily text on five or more days. With no reading planned, reading on five days counts. Four good weeks, in a row or not, grow a tree named for what was read; its fruit are gems from those weeks. Past weeks in flower are kept in `progress/garden` and never removed.
+- `scenes.js` draws both pictures and never touches notes. Motion stops when the device asks for reduced motion.
+- **Month** shows each week at a glance plus the numbers for the monthly report.
+
 ## Progress and review
 
 - **Progress** opens with **Quiz me** and **Review verses**, then the year (a square for every day), Bible reading, books, meetings, Family Worship and ministry. Month and History are there too.
@@ -32,7 +41,6 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - With the daily text EPUB loaded, the Daily text Scripture box fills in the day's text the way the book writes it (for example "He honors those fearing Jehovah.—Ps. 15:4."), with the full verse one tap away.
 - Bible reading lists today's planned chapters with JW Library links; ticking them all checks off the day.
 - Read-through shows how far you are, an estimated finish date at your pace, and an optional finish-by goal that also sets next week's suggested reading.
-- Week has a Month view: each week at a glance plus the numbers for your monthly report.
 - Settings, Look and feel: Match phone / Light / Dark, text size, and the home screen name and icon.
 - On a computer, Today shows the daily text on the left and one section to write in on the right.
 
@@ -41,13 +49,13 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - Bible reading asks questions that fit the kind of book (accounts, law, poetry and wisdom, prophecy, letters), starting with a one-sentence summary; on a busy day that line is enough and the rest folds behind "Go deeper".
 - `intros.js` holds book and section introductions (Genesis to Deuteronomy so far), written for this app in its own words from jw.org, the Watchtower Online Library and the Study Bible, without spoilers. They show when a new book or section starts, with links to the Study Bible and the book's introduction video.
 - Library: Books, Notebook, Scriptures (every scripture written anywhere in the app, by book and chapter, plus the Treasury), Follow-up (Questions and Prayer) and Read-through. Meeting notes open from the Week tab; Trash from Settings. Scriptures typed in a note show underneath as JW Library links.
-- Same-day edits from different devices are merged section by section instead of overwriting each other.
+- Same-day edits from different devices are merged box by box instead of overwriting each other.
 - Settings: an optional privacy PIN (only while signed in, so it can be reset), an iPhone Shortcuts reminder guide, and daily text books saved privately to the signed-in account.
 - `.github/workflows/tests.yml` runs the syntax checks, storage tests and browser tests on every push.
 
 ## Reading paths, groups and notifications
 
-- **Reading paths** (Week, My Bible reading, or Settings): the whole Bible in order, the Meeting Workbook's weekly reading, or **By topic**: eight topics like those on jw.org's Bible Teachings pages, five short readings each, with JW Library links. The Memorial Bible reading from the daily text book is added on top in the days before the Memorial (it can be turned off).
+- **Reading paths** (Week, Bible reading, My reading plan, or Settings): the whole Bible in order, the Meeting Workbook's weekly reading, or **By topic**: eight topics like those on jw.org's Bible Teachings pages, five short readings each, with JW Library links. The Memorial Bible reading from the daily text book is added on top in the days before the Memorial (it can be turned off).
 - **Groups** (`together.js`, needs sign-in): start a group, invite people with a link or an 8-character code, and see each other's daily text comments, hearts, replies and progress rings. Daily text comments are shared by default; progress is shared unless turned off; Bible reading notes only if turned on. Anyone can leave; whoever starts a group can rename it, make a new code, remove people and hide comments. One person's Meeting Workbook reading fills in for everyone in the group.
 - **Notifications**: reminders for the daily text and Bible reading at chosen times (skipped when already done), Saturday planning, a monthly backup reminder, and instant notices for hearts and replies. They are sent by the Cloud Functions in `functions/` through Firebase Cloud Messaging. On iPhone they need the app on the Home Screen (iOS 16.4 or later).
 - `firestore.rules` decides who can read and write what: your own notes stay yours, and a group's posts are visible only to its members. `tests/firebase/rules.test.mjs` checks those rules on the Firebase emulator.
@@ -85,6 +93,7 @@ node --check app.js
 node --check adapters.js
 node --check sw.js
 node --check intros.js
+node --check scenes.js
 node --check together.js
 node --test tests/storage.test.cjs
 node --test functions/test/logic.test.js

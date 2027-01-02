@@ -718,7 +718,7 @@ function openLink(href){
   const q=u.searchParams,date=/^\d{4}-\d\d-\d\d$/.test(q.get('date')||'')?q.get('date'):todayKey();
   if(q.get('group')){G.pendingOpen={gid:q.get('group'),date:date};tryPendingOpen();}
   else if(q.get('open')==='text'||q.get('open')==='bible') A.openDay(date,q.get('open'));
-  else if(q.get('open')==='week') A.setTab('week');
+  else if(q.get('open')==='week') A.openStop('read');
   else if(q.get('open')==='settings') A.setTab('settings');
 }
 function tryPendingOpen(){

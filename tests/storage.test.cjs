@@ -98,3 +98,11 @@ test('the on-device store merges sections too',async()=>{
   const saved=JSON.parse([...store.entries()].find(([k])=>k.endsWith('/days/2026-11-09'))[1]);
   assert.equal(saved.text.note,'computer');assert.equal(saved.bible.note,'phone');
 });
+
+test('two unsent changes inside one section both reach the server',async()=>{
+  const f=fixture();const {root}=await f.api.connect();const day=root.collection('days').doc('d');
+  await day.set({date:'d',text:{note:'Words'}},{merge:true});
+  await day.set({date:'d',text:{done:true}},{merge:true});
+  assert.equal(JSON.stringify(f.api.outbox()[0].data.text),'{"note":"Words","done":true}');
+  assert.equal(f.api.outbox()[0].merge,true);
+});
