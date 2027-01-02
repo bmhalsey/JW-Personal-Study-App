@@ -462,6 +462,97 @@ class WeekAndGarden(unittest.TestCase):
         self.saved()
         self.assertIn('w_' + last, self.doc('progress', 'garden'))
 
+    def offline(self, off=True):
+        self.page.evaluate("off=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!off});if(!off) DSL.retrySync();}", off)
+
+    def notes(self, habit):
+        if self.page.locator(f'#toggle-{habit}').get_attribute('aria-expanded') == 'false':
+            self.page.locator(f'#toggle-{habit}').click()
+
+    def backup_text(self):
+        self.button('Settings').click()
+        self.page.evaluate("document.querySelector('#s-makebackup').click()")
+        self.page.wait_for_timeout(200)
+        return self.page.evaluate("document.querySelector('#backupSection textarea').value")
+
+    def restore(self, text):
+        self.button('Settings').click()
+        self.page.evaluate("""t=>{document.querySelectorAll('#backupSection details').forEach(d=>d.open=true);document.querySelector('#backupSection textarea').value=t;document.querySelector('#s-restore').click();}""", text)
+        self.page.locator('#s-restoreyes').click()
+        self.page.wait_for_timeout(600)
+
+    def test_offline_words_survive_changing_days_and_are_in_the_backup(self):
+        today = self.page.evaluate("new Date().toLocaleDateString('en-CA')")
+        other = self.monday(1, 1)
+        self.cloud({f'days/{d}': {'date': d, 'updatedAt': 5, 'text': {'note': 'Old', 'apply': 'Precious'}, 'bible': {'gems': 'gem'}} for d in (today, other)})
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(500)
+        self.offline()
+        self.button('Previous week').click()
+        self.stop('text')
+        self.button('Tuesday').click()
+        self.button('Today').click()
+        self.notes('text')
+        box = self.page.locator('#d-text-note')
+        box.fill('A long reflection')
+        self.page.wait_for_timeout(900)
+        self.page.evaluate("document.querySelector('#stripDays .sday:not([disabled]):not([aria-pressed=true]), #prev').click()")
+        self.page.wait_for_timeout(200)
+        self.page.evaluate("document.querySelector('#jumpWrap button').click()")
+        expect(box).to_have_value('A long reflection')
+        box.press('End')
+        box.press_sequentially(' more')
+        self.page.wait_for_timeout(900)
+        text = self.backup_text()
+        docs = {x['id']: x['data'] for x in json.loads(text)['docs'] if x['coll'] == 'days'}
+        self.assertEqual((docs[today]['text']['note'], docs[today]['text']['apply'], docs[today]['bible']['gems']), ('A long reflection more', 'Precious', 'gem'))
+        self.assertEqual((docs[other]['text']['done'], docs[other]['text']['note'], docs[other]['text']['apply']), (True, 'Old', 'Precious'))
+        # restoring while offline shows at once, and later edits add to it
+        docs[today]['text']['apply'] = 'From the backup'
+        self.restore(json.dumps({'app': 'study-log', 'version': 1, 'docs': [{'coll': 'days', 'id': today, 'data': docs[today]}]}))
+        self.button('Today').click()
+        self.notes('text')
+        box.fill('After the restore')
+        self.page.wait_for_timeout(900)
+        self.offline(False)
+        self.page.wait_for_timeout(1500)
+        v, w = self.server(f'days/{today}'), self.server(f'days/{other}')
+        self.assertEqual((v['text']['note'], v['text']['apply'], v['bible']['gems']), ('After the restore', 'From the backup', 'gem'))
+        self.assertEqual((w['text']['done'], w['text']['note'], w['text']['apply']), (True, 'Old', 'Precious'))
+
+    def test_today_and_the_writer_take_late_notes_from_another_device(self):
+        today = self.page.evaluate("new Date().toLocaleDateString('en-CA')")
+        self.cloud({f'days/{today}': {'date': today, 'updatedAt': 5, 'study': {'note': 'one'}}})
+        self.page.evaluate('FAKE.arrive()')
+        self.button('Today').click()
+        remote = lambda at, part: self.page.evaluate("""([p,at,part])=>{const s=FAKE.srv();s[p]=DSL.mergeParts(s[p],{updatedAt:at,...part});FAKE.put(s);FAKE.fire();}""", [f'{CLOUD}days/{today}', at, part])
+        self.notes('text')
+        self.page.locator('#d-text-note').fill('Written here')
+        self.page.wait_for_timeout(1000)
+        # written earlier on the computer, but it only connected now
+        remote(6, {'text': {'apply': 'From the computer'}})
+        expect(self.page.locator('#d-text-apply')).to_have_value('From the computer')
+        expect(self.page.locator('#d-text-note')).to_have_value('Written here')
+        self.page.locator('#write-study').click()
+        remote(9e12, {'study': {'note': 'one and the phone'}})
+        body = self.page.locator('#writingBody')
+        expect(body).to_have_value('one and the phone')
+        body.press('End')
+        body.press_sequentially('!')
+        self.page.wait_for_timeout(1200)
+        v = self.server(f'days/{today}')
+        self.assertEqual((v['study']['note'], v['text']['note'], v['text']['apply']), ('one and the phone!', 'Written here', 'From the computer'))
+
+    def test_a_restore_shows_on_today_at_once(self):
+        today = self.page.evaluate("new Date().toLocaleDateString('en-CA')")
+        self.seed('days', today, {'date': today, 'updatedAt': 1000, 'text': {'note': 'Before'}})
+        self.page.reload(wait_until='networkidle')
+        self.restore(json.dumps({'app': 'study-log', 'version': 1, 'docs': [{'coll': 'days', 'id': today, 'data': {'date': today, 'updatedAt': 3, 'text': {'note': 'Restored'}}}]}))
+        self.button('Today').click()
+        self.notes('text')
+        expect(self.page.locator('#d-text-note')).to_have_value('Restored')
+        self.assertIn('Restored', self.backup_text())
+
     def test_no_screen_says_null(self):
         self.week()
         self.page.locator('#weekMore > summary').click()

@@ -587,7 +587,7 @@ async function pump(){
     }
   }finally{
     writing=false;
-    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());}
+    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();}
   }
 }
 function newId(coll){
@@ -1267,6 +1267,9 @@ function commitDay(){
     Object.keys(now).forEach(p=>{if(JSON.stringify(was[p])!==JSON.stringify(now[p])){(write[hb.key]=write[hb.key]||{})[p]=now[p];changed++;}});});
   dayBase=clone(full);
   if(!changed) return;
+  /* kept here too: with no connection nothing else would show it again after switching days */
+  if(!dayKnown(full.date)) dayGuess.add(full.date);
+  S.days[full.date]=clone(full);
   enqueue('days',draft.date,full,write);
   try{if(window.SLG) window.SLG.dayChanged(full);}catch(e){}
 }
@@ -1286,7 +1289,7 @@ function buildHabits(){
   HABITS.forEach(hb=>{
     const k=hb.key;
     const check=el('button',{type:'button',class:'check',role:'checkbox','aria-checked':'false','aria-label':hb.label+' done',id:'check-'+k,
-      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible'&&draft[k].done){if(!draft.bible.ref.trim()){const pl=todayPlan(draft.date);if(pl&&pl.today) draft.bible.ref=pl.today;}markReadQuiet(draft.bible.ref);}touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
+      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible'&&draft[k].done){fillPlanRef();markReadQuiet(draft.bible.ref);}touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
     const sum=el('p',{class:'habit-sum',id:'sum-'+k});
     const write=hb.writer?el('button',{type:'button',class:'btn ghost',id:'write-'+k,onclick:()=>openWriting({kind:'day',habit:k})},'Write'):null;
     const tg=el('button',{type:'button',class:'toggle',id:'toggle-'+k,'aria-expanded':'false','aria-controls':'body-'+k,
@@ -1493,14 +1496,26 @@ function goTo(k){
   paintHabits(true);
   renderToday();
 }
+/* Newer notes for the open day arrived: take them all, then put back only the boxes still being
+   typed in here. Each section stays the same object, so an open editor keeps pointing at it. */
 function syncDraft(){
-  if(dayTimer!==null||writing||pending.has('days/'+draft.date)) return;
+  if(writing||pending.has('days/'+draft.date)) return false;
   const r=S.days[draft.date];
-  if(r&&r.updatedAt>=draft.updatedAt&&JSON.stringify(normDay(clone(r),draft.date))!==JSON.stringify(draft)){
-    draft=normDay(clone(r),draft.date);
-    dayBase=clone(draft);
+  if(!r) return false;
+  const base=normDay(clone(r),draft.date),was=dayBase&&dayBase.date===draft.date?dayBase:normDay(null,draft.date);
+  let moved=false;
+  HABITS.forEach(hb=>{const k=hb.key,d=draft[k];
+    Object.keys(base[k]).forEach(p=>{
+      const mine=dayTimer!==null&&JSON.stringify(d[p])!==JSON.stringify(was[k][p]);
+      if(!mine&&JSON.stringify(d[p])!==JSON.stringify(base[k][p])){d[p]=clone(base[k][p]);moved=true;}
+    });});
+  draft.updatedAt=Math.max(draft.updatedAt,base.updatedAt);
+  dayBase=base;
+  if(moved){
     paintHabits(false);
+    if(writingSession&&writingSession.refresh) writingSession.refresh();
   }
+  return moved;
 }
 function openDay(k){setTab('today');goTo(k);window.scrollTo(0,0);}
 
@@ -1615,12 +1630,13 @@ function noteReading(gone){
 /* Tick something on any day without opening it. Only the boxes in patch are sent, so it can never
    cover up notes. Before the saved day has arrived only the tick itself is sent. */
 const dayGuess=new Set();
+const dayKnown=k=>S.fresh||(!!S.days[k]&&!dayGuess.has(k));
 function setDay(k,habit,patch){
-  const known=S.fresh||(!!S.days[k]&&!dayGuess.has(k));
+  const known=dayKnown(k);
   if(!known) patch={done:!!patch.done};
   if(k===draft.date){
     Object.assign(draft[habit],patch);
-    if(known&&habit==='text'&&patch.done) fillDtScripture();
+    if(habit==='text'&&patch.done) fillDtScripture();
     touchDay();paintHabits();renderProgress();renderStreaks();
     return true;
   }
@@ -1644,7 +1660,7 @@ function tickChapter(g,on){
   if(S.weekSel===mondayOf(t)){
     if(on&&(!b||!nz(b.ref)||mine)) setDay(t,'bible',{done:true,ref:listLabel(chs.concat(g))});
     else if(on&&!b.done) setDay(t,'bible',{done:true});
-    else if(!on&&mine&&chs.includes(g)){chs=chs.filter(x=>x!==g);setDay(t,'bible',{done:chs.length>0,ref:listLabel(chs)});}
+    else if(!on&&mine&&chs.includes(g)){chs=chs.filter(x=>x!==g);setDay(t,'bible',{done:chs.length>0||HPROPS.some(p=>p!=='ref'&&!!b[p]),ref:listLabel(chs)});}
   }
   renderTodayChapters();renderToday();
   weekChanged();
@@ -3502,7 +3518,7 @@ function collectBackup(){
   window.DSL.outbox().forEach(x=>{
     if(x.data===null){docs.delete(x.coll+'/'+x.id);return;}
     const had=docs.get(x.coll+'/'+x.id);
-    add(x.coll,x.id,x.merge&&had?Object.assign({},had.data,x.data):x.data);
+    add(x.coll,x.id,x.merge&&had?window.DSL.mergeParts(had.data,x.data):x.data);
   });
   pending.forEach(x=>{if(x.payload!==null)add(x.coll,x.id,x.payload);else docs.delete(x.coll+'/'+x.id);});
   return {app:'study-log',version:1,exportedAt:new Date().toISOString(),docs:[...docs.values()]};
@@ -3514,7 +3530,16 @@ function importDocs(list){
     if(x&&typeof x.coll==='string'&&typeof x.id==='string'&&x.id&&allowed.has(x.coll)&&x.data&&typeof x.data==='object'){
       /* flowers and trees already in the garden stay when an older backup is restored */
       if(x.coll==='progress'&&x.id==='garden'){S.garden=normGarden(Object.assign({},S.garden,x.data));enqueue('progress','garden',clone(S.garden),x.data);}
-      else enqueue(x.coll,x.id,x.data);
+      else{
+        /* shown at once as well: with no connection nothing else would, and the next edit to the
+           old copy would undo the restore */
+        const form=[WK,MO,MIN].find(st=>st.coll===x.coll),list=Object.values(COLL).find(st=>st.cfg.coll===x.coll);
+        if(x.coll==='days'){S.days[x.id]=normDay(clone(x.data),x.id);dayGuess.delete(x.id);}
+        else if(form) form.map[x.id]=form.norm(clone(x.data),x.id);
+        else if(list) list.items[x.id]=list.cfg.norm(clone(x.data),x.id);
+        else if(x.coll==='progress'&&x.id==='bible') S.bible=normBible(clone(x.data));
+        enqueue(x.coll,x.id,x.data);
+      }
       n++;
     }
   });
@@ -3982,6 +4007,7 @@ function onDays(snap){
     if(!writing&&dayTimer===null&&pending.size===0) updateSyncStatus();
   }
   syncDraft();
+  fillLater();
   if(S.studyCredit) creditStudy(S.studyCredit);
   renderToday();
   if(S.tab==='review'){renderMastStats();if(S.rev==='overview') renderOverview();}
@@ -4452,9 +4478,28 @@ function renderTodayChapters(){
     offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);expanded.add('bible');paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?')||'',memo||'');
 }
 const dtLine=d=>d.quote+'—'+d.ref+(/[.!?]$/.test(d.ref)?'':'.');
+/* Filling a box in for someone waits until the saved day is here, so it can never replace what
+   they wrote in it on another device; fillLater() catches up then. */
+let fillWait='';
+function fillPlanRef(){
+  if(draft.bible.ref.trim()) return;
+  if(!dayKnown(draft.date)){fillWait=draft.date;return;}
+  const pl=todayPlan(draft.date);
+  if(pl&&pl.today) draft.bible.ref=pl.today;
+}
+function fillLater(){
+  if(!S.fresh||!fillWait) return;
+  const mine=fillWait===draft.date;fillWait='';
+  if(!mine) return;
+  const was=draft.text.vtext+'|'+draft.bible.ref;
+  if(hasContent(draft.text)) fillDtScripture();
+  if(draft.bible.done&&!draft.bible.ref.trim()){fillPlanRef();if(S.bibleSeen) markReadQuiet(draft.bible.ref);}
+  if(was!==draft.text.vtext+'|'+draft.bible.ref){touchDay();paintHabits();}
+}
 function fillDtScripture(){
   const d=dtFor(draft.date),t=draft.text;
   if(!d||t.vtext.trim()) return false;
+  if(!dayKnown(draft.date)){fillWait=draft.date;return false;}
   if(!t.ref.trim()) t.ref=d.ref;
   t.vtext=dtLine(d);
   return true;
@@ -4830,6 +4875,13 @@ function openWriting(session){
     links,message,el('div',{class:'writing-footer'},
       el('button',{type:'button',class:'link',onclick:()=>downloadText('# '+(title.value||'Study note')+'\n\n'+meta.textContent+'\n\n'+(reference?reference.value+'\n\n':'')+ta.value,'study-note.md','text/markdown')},'Export note'),
       !isDay?el('button',{type:'button',class:'link danger',onclick:()=>{if(confirm('Move this note to Trash? You can restore it later.')){deleteItem(st);dialog.close();}}},'Move to Trash'):null,close));
+  /* notes from another device reach the open page too */
+  if(isDay) session.refresh=()=>{
+    if(draft.date!==src.id) return;
+    setBox(title,String(item().ref||''));setBox(ta,String(item()[bodyKey]||''));
+    ['apply','question'].forEach(p=>{const t=$('w-'+p);if(t) setBox(t,String(item()[p]||''));});
+    paintLinks();
+  };
   document.body.append(dialog);dialog.showModal();paintLinks();
   dialog.addEventListener('close',()=>{
     flushAll();if(isDay){paintHabits(true);renderToday();}else{
@@ -4866,7 +4918,7 @@ function renderConnections(box,item,src,touch){
   });
   box.replaceChildren(el('h3',{text:'Connected thoughts'}),
     ...links.map(link=>el('div',{class:'connection-row'},el('button',{type:'button',class:'link',onclick:()=>openTarget(link)},sourceLabel(link)),
-      el('button',{type:'button',class:'link',onclick:()=>{item.links=links.filter(x=>!sameLink(x,link));touch();renderConnections(box,item,src,touch);},'aria-label':'Remove connection to '+sourceLabel(link)},'Remove'))),
+      el('button',{type:'button',class:'link',onclick:()=>{item.links=validLinks(item.links).filter(x=>!sameLink(x,link));touch();renderConnections(box,item,src,touch);},'aria-label':'Remove connection to '+sourceLabel(link)},'Remove'))),
     ...backlinks.map(r=>el('button',{type:'button',class:'link',onclick:()=>openTarget(r.src)},'Linked from '+r.title)),
     el('button',{type:'button',class:'btn ghost',onclick:()=>pickConnection(src,link=>{addConnection(item,link);touch();renderConnections(box,item,src,touch);})},'Connect another note'));
 }
@@ -4976,7 +5028,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible'){flushAll();return;}
   const t=todayKey();
   if(t!==lastToday){
-    const wasToday=draft.date===lastToday&&dayTimer===null;
+    const wasToday=draft.date===lastToday&&dayTimer===null&&!(writingDialog&&writingDialog.open);
     lastToday=t;
     if(wasToday) goTo(t); else renderToday();
   }
