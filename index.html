@@ -271,16 +271,11 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .wcard>*{min-width:0}
 .wcard-h{margin:0;font:600 19px/1.2 var(--font-display)}
 .wcard>.hint{margin-top:-8px}
-.part{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:12px}
-.ph{margin:0;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
 .plainbox{display:flex;flex-direction:column;gap:12px}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .fold{background:var(--surface)}
 .foldbody{display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
 .stats{border-top:1px solid var(--line)}
-.gembox{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:8px;background:var(--sunken)}
-.gembox .cap{margin:0 0 4px}
-.gemrow{display:block;text-align:left;background:none;border:0;padding:6px 0;min-height:36px;color:var(--fg);font:15px/1.4 var(--font-body);cursor:pointer;overflow-wrap:anywhere}
 .reflinks{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .reflink.alt{background:transparent;border:1px solid var(--line-strong)}
 .reflink{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;background:var(--sunken);color:var(--accent);font-size:14px;font-weight:600;text-decoration:none;overflow-wrap:anywhere}
@@ -294,7 +289,6 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .row[aria-current="true"]{background:var(--sunken)}
 
 /* week: folding cards */
-.wcol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .wcard.collapsible{padding:0;gap:0}
 .wcard-toggle{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:14px 16px;border:0;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer;border-radius:var(--radius)}
 .wcard-toggle:hover{background:var(--sunken)}
@@ -309,9 +303,7 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .wcard-body>.hint:first-child{margin-top:8px}
 
 /* reading plan */
-.planprog{display:flex;align-items:center;gap:12px}
 .pbar.big{flex:1;height:12px;border-radius:6px}
-.planpct{font-size:14px;font-weight:600;white-space:nowrap}
 .planrow.done{background:var(--heat1)}
 .planrow.now{box-shadow:inset 0 0 0 2px var(--accent)}
 .upnext{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font-size:15px}
@@ -498,7 +490,6 @@ pre.code{margin:0;padding:10px;background:var(--surface);border:1px solid var(--
 .checkrow label small{display:block}
 .pathpick{display:flex;flex-direction:column;gap:6px}
 .pathpick .hint{margin:0}
-.topicwrap{display:flex;flex-direction:column;gap:12px}
 .topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .topic{min-height:52px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--fg);text-align:left;font:600 15px/1.25 var(--font-body);cursor:pointer}
 .topic[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
@@ -775,11 +766,12 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .wknav>div{text-align:center;min-width:92px}
 .wknav h2{margin:0;font:700 15px/1.2 var(--font-body);white-space:nowrap}
 .wknav p{margin:0;font:500 12px/1.2 var(--font-body);color:#3D5357}
-.wknav button{width:40px;height:48px;padding:0;border:0;background:none;color:inherit;display:grid;place-items:center;cursor:pointer;border-radius:99px}
+.wknav button{width:44px;height:48px;padding:0;border:0;background:none;color:inherit;display:grid;place-items:center;cursor:pointer;border-radius:99px}
 .wknav button:disabled{opacity:.35;cursor:default}
 .gdname{cursor:default}
 .wkhead{position:absolute;left:12px;top:calc(max(12px,var(--safe)) + 60px);z-index:2;display:flex;flex-direction:column;padding:8px 14px 9px;border-radius:16px;background:rgba(255,255,255,.9);box-shadow:0 1px 4px rgba(10,29,51,.18)}
 .wkhead b{font:800 18px/1.2 var(--font-display)}
+.wkhead a::after{content:'';position:absolute;inset:0;border-radius:16px}
 .wkhead a{display:inline-block;padding:2px 0;font-size:14px;font-weight:600;color:#125450}
 .wkright{position:absolute;right:12px;top:calc(max(12px,var(--safe)) + 60px);z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 #wkGarden{position:absolute;right:12px;bottom:14px;z-index:3}
@@ -866,7 +858,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .gdrow b{margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
 .gdrow.ok{background:var(--heat1);border-color:transparent}.gdrow.ok .wkbox{background:var(--sun);border-color:var(--sun);color:var(--on-sun)}
 .gdfound{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
-.gdfoot{margin:6px 0 0;font-size:14px;color:var(--muted)}.gdfoot a{display:inline-block;padding:4px 0;color:var(--accent)}
+.gdfoot{margin:6px 0 0;font-size:14px;color:var(--muted)}.gdfoot a{display:inline-block;padding:10px 0;color:var(--accent)}
 .mtop b .mflower{display:inline-block;vertical-align:-3px;margin-right:6px;color:#F2A93B}.mflower svg{display:block}
 /* on phones the picture runs to the top of the screen and the page's buttons sit on the sky */
 @media (max-width:999px){
@@ -881,7 +873,15 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
   body[data-week="week"] .mast .status.calm,body[data-week="garden"] .mast .status.calm{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0 0 0 0)}
   .wkscene{--safe:env(safe-area-inset-top,0px);border-radius:0 0 26px 26px}
 }
-@media (max-width:374px){.wknav button{width:32px}.wknav>div{min-width:84px}.wktop{left:8px;gap:6px}}
+@media (max-width:374px){.wknav>div{min-width:84px}.wktop{left:8px;gap:4px}}
+/* smallest phones, or large text on a small one */
+@container (max-width:312px){
+  .gdname{display:none}
+  .wkstop{font-size:13px;gap:1px}.wkname{padding:5px 8px}
+  .wkring{transform:scale(.84)}
+  #wkGarden{padding-inline:12px;font-size:13px;right:8px;bottom:8px}
+  .wknav>div{min-width:0}.wknav h2{font-size:13px}.wknav button{width:34px}
+}
 @media (min-width:1000px){
   .wkpath{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:36px;align-items:start}
   .wkscene{margin:0;border-radius:26px;position:sticky;top:20px}

@@ -15,6 +15,30 @@ OLD = {p: f'old {p} words' for p in ('mwGem', 'cbs', 'cbsComment', 'lacNote', 'w
 OLD_PATH = {'famTake': 'old famTake words', 'jehovah': 'old jehovah words', 'application': 'old application words'}
 OLD_TICKS = {p: True for p in ('mwHasPart', 'mwPracticed', 'wtMarked', 'g0', 'g1', 'g2', 'g3', 'mwPrep', 'mwAttend', 'wtPrep', 'weAttend', 'family', 'ministry')}
 
+# A stand-in for the sync service, so the real adapters.js can be checked with slow and broken
+# connections. What the "server" holds is in localStorage under fake.srv.
+FAKE_SYNC = """(()=>{
+ if(!localStorage.getItem('fake.srv')) return;
+ const srv=()=>JSON.parse(localStorage.getItem('fake.srv')),put=s=>localStorage.setItem('fake.srv',JSON.stringify(s));
+ const isO=x=>x&&typeof x==='object'&&!Array.isArray(x);
+ const deep=(a,b)=>{const o={...a};Object.keys(b).forEach(k=>{o[k]=isO(b[k])&&isO(o[k])?deep(o[k],b[k]):b[k];});return o;};
+ const subs=new Set(),local=[],F=window.FAKE={ready:false,srv,put,fire:()=>subs.forEach(s=>s()),arrive:()=>{F.ready=true;F.fire();}};
+ const view=()=>{const v=F.ready?srv():{};local.forEach(w=>{v[w.p]=w.merge?deep(v[w.p]||{},w.data):w.data;});return v;};
+ const query=path=>({limit:()=>query(path),where:()=>query(path),orderBy:()=>query(path),get:async()=>({docs:[],empty:true,forEach(){}}),onSnapshot(a,b){
+  const next=typeof a==='function'?a:b,run=()=>{const v=view(),docs=Object.keys(v).filter(k=>k.startsWith(path+'/')&&!k.slice(path.length+1).includes('/')).map(k=>({id:k.slice(path.length+1),data:()=>JSON.parse(JSON.stringify(v[k]))}));
+   next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:!F.ready},docChanges:()=>[]});};
+  subs.add(run);if(F.ready||local.length) setTimeout(run,0);return()=>subs.delete(run);}});
+ const coll=path=>({...query(path),doc:id=>doc(path+'/'+(id||Math.random().toString(36).slice(2)))});
+ const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async()=>({exists:false,data:()=>undefined}),onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
+  update:async()=>{},delete:async()=>{},set:(data,o)=>{const w={p,data:JSON.parse(JSON.stringify(data)),merge:!!(o&&o.merge)};local.push(w);setTimeout(F.fire,0);
+   return new Promise(res=>{const t=()=>{if(!F.ready) return setTimeout(t,50);const s=srv();s[p]=w.merge?deep(s[p]||{},w.data):w.data;put(s);local.splice(local.indexOf(w),1);F.fire();res();};setTimeout(t,30);});}});
+ const fs={enablePersistence:async()=>{},doc,collection:coll,collectionGroup:()=>query('none'),batch:()=>({set(){},delete(){},update(){},commit:async()=>{}})},firestore=()=>fs;
+ firestore.FieldValue={serverTimestamp:()=>0,delete:()=>null,arrayUnion:()=>[],arrayRemove:()=>[],increment:()=>0};
+ const user={uid:'u1',email:'sample@example.com',getIdToken:async()=>'x'};
+ window.firebase={apps:[1],initializeApp(){},auth:()=>({currentUser:user,onAuthStateChanged:f=>{setTimeout(()=>f(user),0);return()=>{};},signOut:async()=>{}}),firestore,messaging:null};
+})();"""
+CLOUD = 'users/u1/app/tracker/'
+
 class WeekAndGarden(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -311,6 +335,132 @@ class WeekAndGarden(unittest.TestCase):
         expect(self.page.locator('#gardenView')).to_be_visible()
         w = self.doc('weeks', self.monday())
         self.assertEqual((w['jehovah'], w['application'], w['lookNext']), ('He is patient', 'Be patient too', 'The word for patience'))
+
+    def cloud(self, docs):
+        """signed in, with docs on the server and nothing on this device yet"""
+        self.page.evaluate("""d=>{localStorage.setItem('dsl.settings.v1',JSON.stringify({signedIn:true}));localStorage.setItem('fake.srv',JSON.stringify(d));}""", {CLOUD + k: v for k, v in docs.items()})
+        self.page.add_init_script(FAKE_SYNC)
+        self.page.goto(URL)
+        self.week()
+
+    def server(self, id):
+        return self.page.evaluate('k=>FAKE.srv()[k]', CLOUD + id)
+
+    def test_ticks_before_sync_arrives_never_blank_the_server(self):
+        today = self.page.evaluate("new Date().toLocaleDateString('en-CA')")
+        mon = self.monday(1)
+        day = lambda d: {'date': d, 'updatedAt': 5, 'text': {'done': False, 'note': 'Precious', 'vtext': 'My own words'}, 'bible': {'note': 'Bible note', 'ref': 'My own title'}}
+        self.cloud({f'days/{today}': day(today), f'days/{mon}': day(mon), 'progress/bible': {'read': {str(i): [1, 2] for i in range(30)}, 'rounds': 2, 'path': 'whole', 'updatedAt': 5}})
+        self.stop('text')
+        self.button("I read today's text").click()
+        # the garden's record shares a collection with the read-through
+        self.button('Choose my days').click()
+        self.page.get_by_role('group', name='Midweek meeting day').get_by_role('button', name='Thursday').click()
+        self.button('Done').click()
+        self.stop('read')
+        self.button('Use this').click()
+        self.page.locator('.wkch').first.click()
+        self.button('Previous week').click()
+        self.stop('text')
+        self.button('Monday').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(1500)
+        b = self.server('progress/bible')
+        self.assertEqual((len(b['read']), b['rounds']), (30, 2))
+        for d in (today, mon):
+            v = self.server(f'days/{d}')
+            self.assertEqual((v['text']['done'], v['text']['note'], v['text']['vtext'], v['bible']['note'], v['bible']['ref']), (True, 'Precious', 'My own words', 'Bible note', 'My own title'))
+        self.button('Today').click()
+        self.page.locator('#toggle-text').click() if self.page.locator('#d-text-note').is_hidden() else None
+        expect(self.page.locator('#d-text-note')).to_have_value('Precious')
+
+    def test_a_note_from_another_device_reaches_the_box_being_used(self):
+        k = self.monday()
+        self.cloud({f'weeks/{k}': {'start': k, 'updatedAt': 5, 'mwNote': 'first'}})
+        self.page.evaluate('FAKE.arrive()')
+        self.stop('mw')
+        box = self.page.locator('#wkp-mwNote')
+        box.click()
+        self.page.evaluate("""p=>{const s=FAKE.srv();s[p].mwNote='first and from the phone';s[p].updatedAt=9e12;FAKE.put(s);FAKE.fire();}""", f'{CLOUD}weeks/{k}')
+        expect(box).to_have_value('first and from the phone')
+        box.press('End')
+        box.press_sequentially('!')
+        self.page.wait_for_timeout(1200)
+        self.assertEqual(self.server(f'weeks/{k}')['mwNote'], 'first and from the phone!')
+
+    def test_a_box_never_writes_into_another_week(self):
+        now, last = self.monday(), self.monday(1)
+        self.seed('weeks', now, {'start': now, 'jehovah': 'This week', 'updatedAt': 5})
+        self.seed('weeks', last, {'start': last, 'jehovah': 'Last week reflection', 'updatedAt': 5})
+        self.page.reload(wait_until='networkidle')
+        self.week()
+        self.button('Look back').click()
+        self.button('Back').click()
+        box = self.page.locator('#wkp-jehovah')
+        expect(box).to_have_value('This week')
+        box.click()
+        self.page.keyboard.press('Control+k')
+        self.page.locator('.search-dialog input').fill('reflection')
+        self.page.locator('.search-dialog .row').first.click()
+        expect(box).to_have_value('Last week reflection')
+        box.press('End')
+        box.press_sequentially(' more')
+        # changing week while the cursor stays in the box
+        box.evaluate("b=>{b.focus();document.getElementById('wnext').click();}")
+        expect(self.page.locator('#weekRel')).to_have_text('This week')
+        self.page.keyboard.type('zzz')
+        self.saved()
+        self.assertEqual((self.doc('weeks', now)['jehovah'], self.doc('weeks', last)['jehovah']), ('This week', 'Last week reflection more'))
+
+    def test_search_opens_each_note_where_it_is(self):
+        k = self.monday(2)
+        notes = {'jehovah': 'zebra', 'lookNext': 'hippo', 'minNote': 'giraffe', 'famTake': 'elephant', 'weNote': 'otter'}
+        self.seed('weeks', k, {'start': k, 'updatedAt': 5, 'cbs': 'walrus', **notes})
+        self.page.evaluate("localStorage.setItem('dsl.settings.v1',JSON.stringify({showFamily:false}))")
+        self.page.reload(wait_until='networkidle')
+        for prop, word in {**notes, 'cbs': 'walrus'}.items():
+            self.button('Search everything').click()
+            self.page.locator('.search-dialog input').fill(word)
+            self.page.locator('.search-dialog .row').first.click()
+            box = self.page.locator(('#df-week-' if prop == 'cbs' else '#wkp-') + prop)
+            expect(box).to_have_value(word)
+            expect(box).to_be_in_viewport()
+
+    def test_a_finished_reading_stays_finished_and_a_slip_can_be_undone(self):
+        k = self.monday()
+        self.seed('progress', 'bible', {'read': {'0': [1]}, 'path': 'whole', 'updatedAt': 5})
+        self.seed('weeks', k, {'start': k, 'myReading': 'Genesis 1-2', 'updatedAt': 5})
+        self.good_week(1, '')
+        last = self.monday(1)
+        self.seed('weeks', last, {'start': last, 'reading': 'Isaiah 58-59', 'mwPrep': True, 'wtPrep': False, 'updatedAt': 5})
+        self.page.reload(wait_until='networkidle')
+        self.week()
+        self.stop('read')
+        self.button('Genesis 2').click()
+        expect(self.page.locator('[data-stop="read"]')).to_have_class(re.compile('done'))
+        self.page.locator('#planFold > summary').click()
+        self.page.get_by_role('button', name='Workbook', exact=True).click()
+        expect(self.page.locator('[data-stop="read"]')).to_have_class(re.compile('done'))
+        self.page.get_by_role('button', name='Whole Bible', exact=True).click()
+        self.button('Genesis 2').click()
+        expect(self.page.locator('[data-stop="read"]')).not_to_have_class(re.compile('done'))
+        # five days of reading count, whatever the workbook box says
+        self.button('Previous week').click()
+        self.stop('we')
+        self.button('Studied').click()
+        expect(self.page.locator('.wkbloom')).to_be_visible()
+        self.page.wait_for_timeout(1200)
+        self.button('Studied').click()
+        self.button('Next week').click()
+        self.saved()
+        self.assertNotIn('w_' + last, self.doc('progress', 'garden') or {})
+        self.button('Previous week').click()
+        self.stop('we')
+        self.button('Studied').click()
+        self.button('Next week').click()
+        self.saved()
+        self.assertIn('w_' + last, self.doc('progress', 'garden'))
 
     def test_no_screen_says_null(self):
         self.week()

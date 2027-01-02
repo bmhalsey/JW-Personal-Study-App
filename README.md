@@ -18,7 +18,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ## Week and the garden
 
 - **Week** is a path toward sunrise (Proverbs 4:18): daily text, Bible reading, then the meetings, Family Worship and ministry in the order of the days chosen under **Choose my days** (also in Settings; the days sync). Rings fill as steps are done and the sky brightens with them. Nothing is ever marked as missed; an open step says "Still open".
-- Tapping a day or a chapter on Week writes to the same records as Today. Only the changed part of a day or week is saved, so two devices, or a tap made while notes are still loading, never blank each other.
+- Tapping a day or a chapter on Week writes to the same records as Today. Only the changed boxes of a day or week are saved, so two devices, or a tap made while notes are still loading, never blank each other.
 - **More for this week** holds the workbook reading, assignment, public talk notes, monthly report and questions about the week. Boxes from earlier versions of the page appear there, still editable, on weeks where something was written in them (`old:true` in `WEEK_FIELDS`). Never remove a field from `WEEK_FIELDS` or `PATH_FIELDS` in `app.js`: what is not listed there is not loaded, searched or backed up.
 - **My garden** grows from weeks with the reading finished, "Studied" ticked for both meetings (or marked as having no meeting) and the daily text on five or more days. With no reading planned, reading on five days counts. Four good weeks, in a row or not, grow a tree named for what was read; its fruit are gems from those weeks. Past weeks in flower are kept in `progress/garden` and never removed.
 - `scenes.js` draws both pictures and never touches notes. Motion stops when the device asks for reduced motion.
@@ -49,7 +49,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - Bible reading asks questions that fit the kind of book (accounts, law, poetry and wisdom, prophecy, letters), starting with a one-sentence summary; on a busy day that line is enough and the rest folds behind "Go deeper".
 - `intros.js` holds book and section introductions (Genesis to Deuteronomy so far), written for this app in its own words from jw.org, the Watchtower Online Library and the Study Bible, without spoilers. They show when a new book or section starts, with links to the Study Bible and the book's introduction video.
 - Library: Books, Notebook, Scriptures (every scripture written anywhere in the app, by book and chapter, plus the Treasury), Follow-up (Questions and Prayer) and Read-through. Meeting notes open from the Week tab; Trash from Settings. Scriptures typed in a note show underneath as JW Library links.
-- Same-day edits from different devices are merged section by section instead of overwriting each other.
+- Same-day edits from different devices are merged box by box instead of overwriting each other.
 - Settings: an optional privacy PIN (only while signed in, so it can be reset), an iPhone Shortcuts reminder guide, and daily text books saved privately to the signed-in account.
 - `.github/workflows/tests.yml` runs the syntax checks, storage tests and browser tests on every push.
 
