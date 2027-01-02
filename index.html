@@ -790,7 +790,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .wkstop[aria-pressed="true"] .wkring{box-shadow:0 0 0 4px #FFFFFF,0 3px 10px rgba(10,29,51,.4)}
 .wkstop[aria-pressed="true"] .wkname{box-shadow:0 0 0 3px #FFFFFF}
 /* the Family Worship butterfly: beside the path, never on it */
-.wkfam{--fly:#8FD0E8;position:absolute;left:87%;top:58%;transform:translate(-50%,-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;padding:4px;border:0;background:none;color:#14262B;font:700 14px/1.2 var(--font-body);cursor:pointer;border-radius:20px}
+.wkfam{--fly:#8FD0E8;position:absolute;left:88%;top:57%;transform:translate(-50%,-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:58px;padding:2px 0;border:0;background:none;color:#14262B;font:700 14px/1.2 var(--font-body);cursor:pointer;border-radius:20px}
 .wkfam[hidden]{display:none}
 .wkfam.gold{--fly:#F2A93B}
 .wkfly{width:58px;height:48px;filter:drop-shadow(0 2px 3px rgba(10,29,51,.35))}
@@ -839,7 +839,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
 .wktiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:8px}
 .wktile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 10px;border-radius:14px;background:var(--surface);color:var(--fg)}
 .wktile span{font-size:13px;font-weight:600;color:var(--muted)}
-.wktile b{font:700 17px/1.2 var(--font-display);overflow-wrap:anywhere}
+.wktile .nobr{white-space:nowrap;font:inherit;color:inherit}.wktile b{font:700 17px/1.2 var(--font-display);overflow-wrap:break-word}
 .wktile.now{background:var(--suncard);color:var(--on-suncard)}.wktile.now span{color:inherit}
 .wkch.named{min-width:0}
 .wkcarry{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-radius:18px;background:var(--heat1)}
@@ -924,6 +924,7 @@ input.writing-title{font:700 32px/1.3 var(--font-display);border:0;background:tr
   .gdname{display:none}
   .wkstop{font-size:13px;gap:1px}.wkname{padding:5px 8px}
   .wkring{transform:scale(.84)}
+  .wkfam{left:89%;min-width:48px;font-size:12px}.wkfly{width:46px;height:38px}
   #wkGarden{padding-inline:12px;font-size:13px;right:8px;bottom:8px}
   .wknav>div{min-width:0}.wknav h2{font-size:13px}.wknav button{width:34px}
 }

@@ -29,7 +29,7 @@ FAKE_SYNC = """(()=>{
    next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:!F.ready},docChanges:()=>[]});};
   subs.add(run);if(F.ready||local.length) setTimeout(run,0);return()=>subs.delete(run);}});
  const coll=path=>({...query(path),doc:id=>doc(path+'/'+(id||Math.random().toString(36).slice(2)))});
- const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async()=>({exists:false,data:()=>undefined}),onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
+ const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async o=>{if(!o) return {exists:false,data:()=>undefined};if(!F.ready) throw Object.assign(new Error('offline'),{code:'unavailable'});const v=srv()[p];return {exists:!!v,data:()=>v};},onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
   update:async()=>{},delete:async()=>{},set:(data,o)=>{const w={p,data:JSON.parse(JSON.stringify(data)),merge:!!(o&&o.merge)};local.push(w);setTimeout(F.fire,0);
    return new Promise(res=>{const t=()=>{if(!F.ready) return setTimeout(t,50);const s=srv();s[p]=w.merge?deep(s[p]||{},w.data):w.data;put(s);local.splice(local.indexOf(w),1);F.fire();res();};setTimeout(t,30);});}});
  const fs={enablePersistence:async()=>{},doc,collection:coll,collectionGroup:()=>query('none'),batch:()=>({set(){},delete(){},update(){},commit:async()=>{}})},firestore=()=>fs;
@@ -586,7 +586,9 @@ class WeekAndGarden(unittest.TestCase):
     def test_a_morning_without_a_connection_catches_up_later(self):
         today, other = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday(1, 1)
         k = self.monday()
-        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'39': [5]}, 'path': 'whole', 'updatedAt': 5},
+        # read up to yesterday, so today's share is one chapter on any day of the week
+        di = self.page.evaluate('(new Date().getDay()+6)%7')
+        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'0': list(range(1, di + 1)), '39': [5]}, 'path': 'whole', 'updatedAt': 5},
                     f'days/{other}': {'date': other, 'updatedAt': 5, 'text': {'note': 'n'}}})
         self.button('Today').click()
         self.page.locator('#check-bible').click()
@@ -596,10 +598,8 @@ class WeekAndGarden(unittest.TestCase):
         self.page.wait_for_timeout(500)
         self.page.evaluate('FAKE.arrive()')
         self.page.wait_for_timeout(2500)
-        # all seven chapters are shared out over the days that are left
-        n = -(-7 // (7 - self.page.evaluate('(new Date().getDay()+6)%7')))
-        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis 1-{n}' if n > 1 else 'Genesis 1')
-        self.assertEqual(self.server('progress/bible')['read'], {'0': list(range(1, n + 1)), '39': [5]})
+        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis {di + 1}')
+        self.assertEqual(self.server('progress/bible')['read'], {'0': list(range(1, di + 2)), '39': [5]})
 
     def test_ticking_the_daily_text_early_never_fills_in_bible_reading(self):
         today, k = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday()

@@ -192,6 +192,7 @@ function syncStatus(){return {pending:Object.keys(outbox).length,error:cloudErro
 async function sendOutbox(){
   if(cloudBusy||!cloudRoot||!navigator.onLine) return;
   cloudBusy=true;
+  let later=false;
   try{
     for(const key of Object.keys(outbox)){
       const item=outbox[key];
@@ -199,7 +200,17 @@ async function sendOutbox(){
       const ref=cloudRoot.collection(item.coll).doc(item.id);
       try{
         if(item.data===null) await ref.delete();
-        else if(item.merge) await ref.set(item.data,{merge:true});
+        else if(item.merge){
+          let data=item.data;
+          if(window.DSL.rebase&&key==='progress/bible'){
+            /* the reading history is fitted onto what the account holds at this moment */
+            let now;
+            try{now=await ref.get({source:'server'});}
+            catch(e){if(e&&e.code==='permission-denied') throw e;later=true;continue;}
+            data=window.DSL.rebase(item,now.exists?now.data():null);
+          }
+          await ref.set(data,{merge:true});
+        }
         else await ref.set(item.data);
         // Another tab may have saved a newer revision or a different document.
         const saved=readOutbox();
@@ -209,7 +220,7 @@ async function sendOutbox(){
       }catch(e){cloudError='Sync needs attention. Your changes are saved on this device. Retry or check your sign-in and connection.';syncEvent();break;}
     }
   }finally{cloudBusy=false;syncEvent();}
-  if(!cloudError&&Object.keys(outbox).length&&navigator.onLine) setTimeout(sendOutbox,1000);
+  if(!cloudError&&Object.keys(outbox).length&&navigator.onLine) setTimeout(sendOutbox,later&&Object.keys(outbox).length===1?5000:1000);
 }
 function wrapRoot(root){
   cloudRoot=root;

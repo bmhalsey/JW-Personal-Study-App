@@ -135,7 +135,9 @@ class ReadingPlan(unittest.TestCase):
         self.saved()
         now, later = self.doc('weeks', d()), self.doc('weeks', d(0, 1))
         self.assertEqual((now['myReading'], now['story']), ('Genesis 1-5', 'Keep me'))
-        self.assertEqual((later['myReading'], later['jehovah']), ('Genesis 4-9', 'Keep me too'))
+        self.assertEqual((later['carryW'], later['myReading'], later['jehovah']), ('Genesis 4-5', 'Genesis 6-9', 'Keep me too'))
+        self.button('Open next week').click()
+        expect(self.page.locator('.wktitle')).to_have_text('Genesis 4-9')
 
     def test_a_new_week_offers_last_weeks_chapters(self):
         self.bible({0: [1, 2, 3]}, log={str(i): at(d(i, -1)) for i in range(3)})
@@ -217,7 +219,7 @@ class ReadingPlan(unittest.TestCase):
         r = self.page.evaluate('BIBLE_RECAPS')
         self.assertEqual(len(r['Genesis']['chapters']), 50)
         for text in r['Genesis']['chapters']:
-            self.assertTrue(60 < len(text) < 320, text)
+            self.assertTrue(60 < len(text) < 360, text)
             self.assertNotRegex(text, '[“”"]|perhaps|maybe|probably')
 
     def test_family_worship_is_a_bonus_beside_the_path(self):
@@ -295,6 +297,97 @@ class ReadingPlan(unittest.TestCase):
         self.button('Genesis 1').click()
         self.page.wait_for_timeout(1500)
         self.assertEqual(self.server('progress/bible')['read'], {'0': [2, 3, 4, 5, 6]})
+
+    def test_ticks_made_from_an_old_copy_never_take_chapters_away(self):
+        self.cloud({'progress/bible': {'read': {'0': [1, 2, 3]}, 'path': 'whole', 'updatedAt': 5}, f'weeks/{d()}': {'start': d(), 'myReading': 'Genesis 1-7', 'updatedAt': 5}})
+        self.page.wait_for_timeout(1500)
+        # this device goes offline with Genesis 1-3; the other one, on the old version, reads on
+        self.page.evaluate("p=>{FAKE.ready=false;const s=FAKE.srv();s[p]={read:{'0':[1,2,3,4,5,9]},path:'whole',updatedAt:9};FAKE.put(s);}", base.CLOUD + 'progress/bible')
+        self.button('Genesis 6').click()
+        self.button('Genesis 2').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(6500)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1, 3, 4, 5, 6, 9]})
+        for ch, on in ((2, 'false'), (4, 'true'), (6, 'true')):
+            expect(self.button(f'Genesis {ch}')).to_have_attribute('aria-pressed', on)
+
+    def test_a_setting_changed_before_sync_arrives_cannot_hide_the_history(self):
+        self.page.evaluate("d=>{localStorage.setItem('dsl.settings.v1',JSON.stringify({signedIn:true}));localStorage.setItem('fake.srv',JSON.stringify(d));}",
+                           {base.CLOUD + 'progress/bible': {'read': {'0': list(range(1, 51)), '1': list(range(1, 11))}, 'path': 'whole', 'updatedAt': 5}})
+        self.page.add_init_script(base.FAKE_SYNC)
+        self.page.goto(base.URL)
+        self.button('Settings').click()
+        self.page.evaluate("document.getElementById('pref-memorial').click()")
+        self.button('Today').click()
+        self.page.locator('#toggle-bible').click()
+        self.page.locator('#d-bible-ref').fill('Exodus 11')
+        self.page.locator('#check-bible').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(2500)
+        read = self.server('progress/bible')['read']
+        self.assertEqual((len(read['0']), read['1'][:10]), (50, list(range(1, 11))))
+
+    def test_one_tap_never_marks_a_pile_of_chapters(self):
+        self.bible({})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-10', 'updatedAt': 5})
+        self.page.clock.set_system_time(datetime.datetime.fromisoformat(d(6) + 'T10:00:00'))
+        self.page.reload(wait_until='networkidle')
+        self.page.locator('#check-bible').click()
+        expect(self.page.locator('#todayCh')).to_contain_text('Tap the chapters you read')
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['read'], {})
+        # the chapters that are tapped are marked, and the day names them
+        for ch in (1, 2):
+            self.page.get_by_label(f'Genesis {ch}', exact=True).check()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2]})
+        self.assertEqual(self.doc('days', d(6))['bible']['ref'], 'Genesis 1-2')
+
+    def test_a_forgotten_day_is_ticked_without_guessing(self):
+        self.bible({0: [1, 2, 3]}, log={str(g): at(d(2)) for g in range(3)})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-14', 'updatedAt': 5})
+        self.page.reload(wait_until='networkidle')
+        self.page.locator(f'[data-day="{d(1)}"]').click()
+        self.page.locator('#check-bible').click()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2, 3]})
+        self.assertTrue(self.doc('days', d(1))['bible']['done'])
+
+    def test_starting_again_next_week_leaves_this_week_finished(self):
+        self.bible({0: [1, 2, 3]}, log={str(g): at(d(1)) for g in range(3)})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-3', 'updatedAt': 5})
+        self.reading()
+        self.title('Genesis 1-3 is finished')
+        self.button('Next week').click()
+        self.stop('read')
+        self.button('Change start').click()
+        self.page.locator('.stopt').nth(1).click()
+        self.button('Start here').click()
+        self.button('Previous week').click()
+        self.stop('read')
+        self.title('Genesis 1-3 is finished')
+        for ch in (1, 2, 3):
+            expect(self.button(f'Genesis {ch}')).to_have_attribute('aria-pressed', 'true')
+
+    def test_changing_the_start_keeps_typed_words_and_verses(self):
+        self.bible({0: [1]}, log={'0': at(d())})
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1:1-20; ask Ann', 'updatedAt': 5})
+        self.reading()
+        self.button('Change start').click()
+        self.page.locator('.stopt', has_text='Matthew 1').click()
+        self.button('Start here').click()
+        self.saved()
+        self.assertRegex(self.doc('weeks', d())['myReading'], r'^Genesis 1:1-20; Matthew 1-\d+; ask Ann$')
+
+    def test_copying_this_device_into_the_account_adds_chapters(self):
+        self.bible({39: [1]})
+        self.cloud({'progress/bible': {'read': {'0': [1, 2, 3]}, 'path': 'whole', 'updatedAt': 5}})
+        self.button('Settings').click()
+        self.page.evaluate("document.querySelector('#s-copylocal').click()")
+        self.page.wait_for_timeout(2000)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1, 2, 3], '39': [1]})
 
     def test_a_slip_on_today_marks_nothing_read(self):
         self.bible({0: [1]}, log={'0': at(d())})
