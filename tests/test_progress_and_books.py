@@ -116,6 +116,7 @@ class ProgressAndBooks(unittest.TestCase):
         self.button('Previous day').click()
         expect(self.page.locator('#pageTitle')).to_have_text('Yesterday')
         self.page.locator('#pickDate').fill('2024-02-29')
+        self.button('Open').click()
         expect(self.page.locator('#dateBtn')).to_contain_text('Feb 29')
         expect(self.page.locator('#jumpWrap')).to_be_visible()
 

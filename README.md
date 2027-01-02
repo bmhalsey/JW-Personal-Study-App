@@ -10,7 +10,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 - Today has a dawn header (the sun rises as the three are done), three buttons (**Daily text**, **Reading**, **Study**) and one card for the one in hand. **Mark done** moves on to what is left; tapping a button goes back to any of them, and **Undo** takes the tick back. Nothing about the step is stored: it is worked out from the day's own ticks.
 - **Add a note** opens the comment (daily text) or one-sentence box (Bible reading) in the card. The line at the foot of each card opens everything else: application, questions, verse, gem and links. An earlier day that is complete opens as a short look at what was written.
-- **This week's scripture** suggests one verse: first from verses saved for the week's reading, then from `verses.js`, a list of references only. **Swap** chooses another; the choice is `v_<Monday>` in the garden's record. **Check** shows the words saved in the Treasury or typed in a daily text. Words typed there are kept in the Treasury and never replace words already there.
+- **This week's scripture** suggests one verse: first from verses saved for the week's reading, then from `verses.js`, a list of references only. **Swap** chooses another; the choice is `v_<Monday>` in the garden's record. **Check** shows the words saved in the Treasury or typed in a daily text. Words typed there are kept in the Treasury and never replace words already there. Until they are saved they wait on this device, each under its own verse (`verseDrafts` in the local settings).
 - The day before a meeting, and on the day, a card shows the same ticks as Week (`mwReady`, `weReady`, `mwAttend`, `weAttend`, in the week the meeting is in). Without meeting days it offers to set them.
 - **Personal study** and **Notebook** entries use the full-screen writer for longer writing. Personal study's application and next question sit under the writer, with **Save to Questions**.
 - One formatting bar works in every text box and the writer: bold, headings, bullets, numbers, checklists, quotes, indent/outdent and web links. Notes stay as portable plain text; **Read note** shows the formatting.
@@ -93,6 +93,10 @@ Sync uses this app's own Firebase project, built into `adapters.js` (those value
 Library deletions move to **Trash**, where entries can be restored. Trash is included in JSON backups. Settings offers weekly backup reminders, the last backup creation date, JSON download/file restore, Markdown export, and a printable document for saving as PDF. Restore previews replacement counts and retains a local recovery copy before replacing entries. Daily text EPUB files and device settings are separate from note backups.
 
 Full backups wait for all collections to load; cloud collections require an initial server-backed snapshot to avoid silently exporting only a partial offline cache. Subsequent changes and pending edits are included. Browser storage is finite: storage failures show an unsaved status rather than silently falling back to temporary memory.
+
+## Releasing
+
+When any app file changes, raise `V` in `sw.js` and the same number in the `?v=` of every script in `index.html`. A test checks that they match.
 
 ## Validation
 

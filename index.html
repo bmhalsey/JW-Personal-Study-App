@@ -693,6 +693,7 @@ body[data-view="today"] #habitTabs{display:grid;grid-template-columns:repeat(3,m
 .daypick .sday:disabled{opacity:.5}
 .daypick .sday[aria-pressed="true"] b{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--accent)}
 .pickrow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;font-size:15px;color:var(--soft)}
+.pickgo{display:flex;gap:8px;flex-wrap:wrap}#pickMsg:empty{display:none}
 .pickrow input{min-height:44px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--box);color:var(--ink);font:500 16px var(--font-body)}
 /* the card */
 .tcol{display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -1065,7 +1066,8 @@ body[data-view="today"] #habitTabs{display:grid;grid-template-columns:repeat(3,m
           <div class="stripdays" id="stripDays" role="group" aria-label="Days this week"></div>
           <button type="button" class="stripnav" id="next" aria-label="Later days"></button>
         </div>
-        <div class="pickrow"><label for="pickDate">Go to a date</label><input type="date" id="pickDate"></div>
+        <div class="pickrow"><label for="pickDate">Go to a date</label><span class="pickgo"><input type="date" id="pickDate" min="2000-01-01"><button type="button" class="btn ghost" id="pickGo">Open</button></span></div>
+        <p class="hint" id="pickMsg" role="status"></p>
       </div>
       <div class="tcol">
         <div id="habits"></div>
@@ -1162,12 +1164,17 @@ body[data-view="today"] #habitTabs{display:grid;grid-template-columns:repeat(3,m
 </div>
 
 
-<script src="adapters.js"></script>
-<script src="intros.js"></script>
-<script src="scenes.js"></script>
-<script src="verses.js"></script>
-<script src="recaps.js"></script>
-<script src="app.js"></script>
-<script src="together.js"></script>
+<!-- the number matches CACHE in sw.js, so a page never runs with the scripts of another version -->
+<script src="adapters.js?v=17"></script>
+<script src="intros.js?v=17"></script>
+<script src="scenes.js?v=17"></script>
+<script src="verses.js?v=17"></script>
+<script src="recaps.js?v=17"></script>
+<script src="app.js?v=17"></script>
+<script src="together.js?v=17"></script>
+<script>
+/* an update that only half arrived: say so plainly instead of loading for ever */
+if(!window.SLAPP) document.getElementById('statusText').textContent='Connect to the internet once to finish updating. Your notes are safe on this device.';
+</script>
 </body>
 </html>

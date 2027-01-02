@@ -1,7 +1,8 @@
 /* Keeps the app available offline. Always asks the server for the newest app files first,
    so updates show up the next time the app opens; the saved copy is only used offline. */
-const CACHE='study-log-v17';
-const SHELL=['./','index.html','app.js','adapters.js','intros.js','scenes.js','recaps.js','verses.js','together.js','fonts/figtree.woff2','fonts/figtree-ext.woff2','fonts/source-serif-4.woff2','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','apple-touch-icon.png'];
+/* V is also in index.html (app.js?v=…), so a page only ever runs with its own scripts. */
+const V='17',CACHE='study-log-v'+V;
+const SHELL=['./','index.html',...['app','adapters','intros','scenes','recaps','verses','together'].map(f=>f+'.js?v='+V),'fonts/figtree.woff2','fonts/figtree-ext.woff2','fonts/source-serif-4.woff2','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','apple-touch-icon.png'];
 
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()));
@@ -20,7 +21,7 @@ self.addEventListener('fetch',e=>{
       fetch(req.url,{cache:'no-cache',credentials:'same-origin'}).then(res=>{
         if(res&&res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(req,copy));}
         return res;
-      }).catch(()=>caches.match(req).then(r=>r||caches.match('index.html')))
+      }).catch(()=>caches.match(req).then(r=>r||(req.mode==='navigate'?caches.match('index.html'):Response.error())))
     );
   }else if(lib){
     e.respondWith(

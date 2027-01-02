@@ -18,7 +18,7 @@ TUE, WED, THU, SUN = 1, 2, 3, 6
 
 class Today(unittest.TestCase):
     setUpClass, tearDownClass = base.WeekAndGarden.__dict__['setUpClass'], base.WeekAndGarden.__dict__['tearDownClass']
-    for name in ('tearDown', 'open', 'week', 'step', 'stop', 'button', 'saved', 'seed', 'doc', 'server', 'backup_text'):
+    for name in ('tearDown', 'open', 'week', 'step', 'stop', 'button', 'saved', 'seed', 'doc', 'server', 'cloud', 'backup_text'):
         locals()[name] = base.WeekAndGarden.__dict__[name]
     for name in ('setUp', 'bible'):
         locals()[name] = plan.ReadingPlan.__dict__[name]
@@ -255,6 +255,129 @@ class Today(unittest.TestCase):
         self.page.locator('.search-dialog .row').first.click()
         self.shown('study')
         expect(self.page.locator('#habit-study')).to_contain_text('zebra note')
+
+    def test_words_being_typed_stay_with_their_own_verse(self):
+        self.bible({39: [1, 2, 3, 4, 5]}, log={str(plan.MATTHEW + 4): at(d(TUE))})
+        self.load()
+        card, ref = self.page.locator('#verseCard'), self.page.locator('#verseCard .vref')
+        first = ref.inner_text()
+        self.assertIn('Matthew', first)
+        card.get_by_role('button', name='Check').click()
+        card.locator('#verseText').fill('Half a verse')
+        # reading something else the same week moves neither the verse nor the words
+        self.step('bible')
+        self.page.locator('#d-bible-ref').fill('Psalm 23')
+        self.page.locator('#check-bible').click()
+        expect(ref).to_have_text(first)
+        expect(card.locator('#verseText')).to_have_value('Half a verse')
+        self.saved()
+        self.load()
+        expect(ref).to_have_text(first)
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('Half a verse')
+        # a swap never carries them along, and they wait under their own verse (small letters are fine)
+        card.get_by_role('button', name='Swap').click()
+        card.get_by_label('Or choose my own').fill('psalm 97:10')
+        card.get_by_role('button', name='Use').click()
+        expect(ref).to_have_text('Psalm 97:10')
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('')
+        card.get_by_role('button', name='Swap').click()
+        card.locator('.vpicks').get_by_role('button', name=first, exact=True).click()
+        card.get_by_role('button', name='Check').click()
+        expect(card.locator('#verseText')).to_have_value('Half a verse')
+        card.get_by_role('button', name='Save the words').click()
+        self.saved()
+        saved = self.page.evaluate("Object.keys(localStorage).filter(k=>k.includes('/verses/')).map(k=>JSON.parse(localStorage.getItem(k))).map(v=>[v.ref,v.text])")
+        self.assertEqual(saved, [[first, 'Half a verse']])
+
+    def test_the_suggestion_keeps_still_until_the_plan_changes(self):
+        self.bible({39: [1, 2, 3, 4, 5]}, log={str(plan.MATTHEW + 4): at(d(0))})
+        self.load()
+        ref = self.page.locator('#verseCard .vref')
+        first = ref.inner_text()
+        self.step('bible')
+        self.page.locator('#d-bible-ref').fill('Genesis 15')
+        self.page.locator('#check-bible').click()
+        self.saved()
+        self.load()
+        expect(ref).to_have_text(first)
+        self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 12-17', 'updatedAt': 5})
+        self.load()
+        expect(ref).to_contain_text('Genesis 1')
+
+    def test_choices_made_on_another_device_show_at_once(self):
+        self.cloud({'progress/bible': {'read': {'0': [1]}, 'path': 'whole', 'updatedAt': 5}, f'weeks/{d()}': {'start': d(), 'myReading': 'Genesis 12-17', 'updatedAt': 5}})
+        self.page.evaluate('FAKE.arrive()')
+        self.button('Today').click()
+        expect(self.page.locator('#meetCard')).to_contain_text('When are your meetings?')
+        self.page.evaluate("p=>{const s=FAKE.srv();s[p]={day_mw:3,day_we:6,updatedAt:9};s[p]['v_%s']='Psalm 97:10';FAKE.put(s);FAKE.fire('progress');}" % d(), base.CLOUD + 'progress/garden')
+        expect(self.page.locator('#meetCard')).to_contain_text('Midweek meeting')
+        expect(self.page.locator('#verseCard .vref')).to_have_text('Psalm 97:10')
+
+    def test_a_half_typed_date_opens_nothing(self):
+        self.page.locator('#dateBtn').click()
+        box = self.page.locator('#pickDate')
+        box.focus()
+        box.press_sequentially('10')
+        expect(box).to_be_focused()
+        expect(self.page.locator('#dateBtn')).to_contain_text('Nov 11')
+        box.fill('0002-11-11')
+        box.press('Enter')
+        expect(self.page.locator('#pickMsg')).to_contain_text('Choose a full date')
+        expect(self.page.locator('#dateBtn')).to_contain_text('Nov 11')
+        box.fill('2026-10-05')
+        box.press('Enter')
+        expect(self.page.locator('#dateBtn')).to_contain_text('Oct 5')
+        # the arrows keep the focus
+        self.button('Previous day').press('Enter')
+        expect(self.button('Previous day')).to_be_focused()
+
+    def test_nothing_written_is_folded_away_without_a_hint(self):
+        self.seed('books', 'b', {'title': 'Sample Book', 'unit': 'chapter', 'toc': [{'id': 'i1', 't': 'Chapter 1', 'g': ''}], 'createdAt': 1, 'updatedAt': 1})
+        self.seed('days', DAY, {'date': DAY, 'updatedAt': 5, 'study': {'ref': 'My own topic'}, 'bible': {'help': 'Saved help', 'gems': 'long words ' * 120}})
+        self.load()
+        self.step('study')
+        expect(self.page.locator('#sum-study')).to_contain_text('My own topic')
+        expect(self.page.locator('#write-study')).to_have_text('Continue writing')
+        self.step('bible')
+        expect(self.page.locator('#toggle-bible')).to_contain_text('2 notes')
+        expect(self.page.locator('#helptext-bible')).to_have_text('Saved help')
+        box = self.page.locator('#d-bible-gems')
+        self.assertLessEqual(box.evaluate('e=>e.scrollHeight-e.clientHeight'), 4)
+
+    def test_mark_done_on_a_topic_marks_that_reading_and_undo_takes_it_back(self):
+        self.bible({}, path='topics', topic='lastdays')
+        self.load()
+        self.step('bible')
+        title = self.page.locator('#title-bible').inner_text()
+        self.assertRegex(title, r'\d+:\d+')
+        self.page.locator('#check-bible').click()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['topicDone'].get('0'), DAY)
+        self.assertEqual(self.doc('days', DAY)['bible']['ref'], title)
+        self.step('bible')
+        self.done('bible')
+        self.saved()
+        self.assertFalse(self.doc('progress', 'bible')['topicDone'].get('0'))
+        self.assertEqual(self.doc('days', DAY)['bible']['ref'], '')
+
+    def test_the_page_and_its_scripts_are_one_version(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        page, sw = (open(os.path.join(root, f), encoding='utf-8').read() for f in ('index.html', 'sw.js'))
+        v = re.search(r"const V='(\d+)'", sw).group(1)
+        names = re.findall(r'<script src="(\w+)\.js\?v=(\d+)">', page)
+        self.assertEqual(len(names), page.count('<script src='))
+        self.assertEqual({x[1] for x in names}, {v})
+        for name, _ in names:
+            self.assertIn(f"'{name}'", sw)
+        # scripts that never arrived: a plain message, not a page that loads for ever
+        context = self.browser.new_context(service_workers='block')
+        half = context.new_page()
+        half.route('**/app.js*', lambda r: r.abort())
+        half.goto(base.URL)
+        expect(half.locator('#statusText')).to_contain_text('Connect to the internet once')
+        context.close()
 
     def test_fonts_come_from_the_app_and_work_offline(self):
         hosts = []

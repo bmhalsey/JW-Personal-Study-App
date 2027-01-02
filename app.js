@@ -1291,6 +1291,9 @@ function curStep(){
   return k;
 }
 function pickStep(k,focus){
+  /* this is the person's own tap, so a box they were in lets go (curStep holds on for anything else) */
+  const a=document.activeElement;
+  if(a&&$('habits').contains(a)) a.blur();
   S.step=k?{day:draft.date,key:k}:null;
   paintHabits();
   if(!focus) return;
@@ -1400,13 +1403,20 @@ function tickBible(){
   const b=draft.bible,was=S.autoRead;
   S.autoRead=null;
   if(b.done){
-    const empty=!nz(b.ref);
+    const empty=!nz(b.ref),ti=empty&&S.bibleSeen&&draft.date===todayKey()&&readPath()==='topics'&&!offPlan.has(draft.date)?topicInfo():null,i=ti?topicAt(ti):-1;
+    if(i>=0){
+      /* on the topic path the card shows one reading, and that is the one marked */
+      b.ref=ti.t.days[i][0];
+      if(!ti.done.has(i)){tickTopic(i,draft.date);S.autoRead={date:draft.date,ref:b.ref,chs:[],topic:i};}
+      return;
+    }
     fillPlanRef();
     const chs=refList(b.ref).filter(g=>!chRead(g));
     if(chs.length&&S.bibleSeen) S.autoRead={date:draft.date,ref:empty?b.ref:null,chs:chs};
     markReadQuiet(b.ref);
   }else if(was&&was.date===draft.date&&bibleReady()){
-    markRead(was.chs,false);noteReading(was.chs);
+    if(was.topic!=null) tickTopic(was.topic,'');
+    else{markRead(was.chs,false);noteReading(was.chs);}
     if(was.ref&&b.ref===was.ref) b.ref='';
   }
 }
@@ -1417,16 +1427,19 @@ document.addEventListener('focusout',e=>{
 function paintSummary(k){
   const s=draft[k],n=$('sum-'+k);
   /* the card already shows a daily text or reading note in full; study notes live in the writer */
-  const t=k==='study'?[s.title,cut(readableSnippet(s.note),160)].filter(x=>nz(x)).join(' · '):'';
+  const t=k==='study'?[s.title,s.ref].filter(x=>nz(x)&&nz(x)!==$('title-study').textContent).concat(cut(readableSnippet(s.note),160)).filter(nz).join(' · '):'';
   n.textContent=t;n.hidden=!t;
   const w=$('write-'+k);
-  if(w) w.textContent=s.note.trim()?'Continue writing':'Write';
+  if(w) w.textContent=[s.note,s.title,s.ref].some(nz)?'Continue writing':'Write';
   const hb=HABITS.find(h=>h.key===k),c=moreNotes(hb).length,names={text:'Scripture and links',bible:'Questions, a verse and a gem',study:'Application and questions'};
   fill($('togtext-'+k),names[k],c?el('span',{class:'hint',text:' · '+c+(c===1?' note':' notes')}):null);
   const edited=$('edited-'+k);edited.textContent=s.updatedAt?'Edited '+new Date(s.updatedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
 }
 /* what is written in the folded boxes, leaving out what the app fills in by itself */
-const moreNotes=hb=>flatFields(hb.fields).filter(f=>f.prop&&!f.inWriter&&!f.quick&&!f.front&&!['ref','vtext'].includes(f.prop)&&String(draft[hb.key][f.prop]||'').trim());
+const moreNotes=hb=>{
+  const s=draft[hb.key],d=hb.key==='text'?dtFor(draft.date):null;
+  return flatFields(hb.fields).filter(f=>f.prop&&!f.inWriter&&!f.quick&&!f.front&&f.prop!=='ref'&&(f.prop!=='vtext'||(d&&nz(s.vtext)!==dtLine(d)))&&nz(s[f.prop])).concat(hb.help&&nz(s.help)?[{prop:'help'}]:[]);
+};
 /* the words on one card: what it is, where you are in it, and the one thing to tap */
 function paintCard(k){
   const s=draft[k],today=draft.date===todayKey(),hb=HABITS.find(h=>h.key===k),left=nextOpen();
@@ -1500,7 +1513,9 @@ function paintHabits(force){
     const k=hb.key,s=draft[k];
     const q=$('quick-'+k);
     if(q){const f=hb.fields.find(x=>x.quick&&x.prop),on=quickOpen.has(k)||!!nz(s[f.prop]);q.hidden=!on;$('add-'+k).hidden=on;}
-    hb.fields.forEach(f=>paintControl(f,'d-'+k,s[f.prop],force,s));
+    /* the folded part opens first, so a long note gets a box of its own size */
+    const open=expanded.has(k);
+    $('body-'+k).hidden=!open;
     const moreF=hb.fields.filter(f=>f.more);
     if(moreF.length){
       const extraP=k==='bible'?(bibleKind(s)==='letters'?'note':'apply'):null;
@@ -1513,16 +1528,15 @@ function paintHabits(force){
       mb.classList.toggle('open',mo);
       $('moretext-'+k).textContent=mo?'Fewer boxes':(k==='bible'?'More: a verse, a question, '+(bibleKind(s)==='letters'?'about Jehovah':'something to do'):'More');
     }
-    const open=expanded.has(k);
-    $('body-'+k).hidden=!open;
+    hb.fields.forEach(f=>paintControl(f,'d-'+k,s[f.prop],force,s));
     const tg=$('toggle-'+k);
     tg.setAttribute('aria-expanded',String(open));
     tg.classList.toggle('open',open);
     if(hb.help){$('helpbox-'+k).hidden=!s.help;$('helptext-'+k).textContent=s.help;}
     if(k==='bible') paintBibleLayout(s);
+    paintCard(k);
     paintSummary(k);
     paintActions(k);
-    paintCard(k);
   });
 }
 function saveVerse(){
@@ -1701,6 +1715,7 @@ function onGarden(snap){
   if(p&&p.payload) v=Object.assign(v,p.write||p.payload);
   S.garden=normGarden(v);
   S.gardenReady=S.gardenReady||S.mode==='local'||!snap.metadata.fromCache||!!d;
+  S.gardenFresh=S.mode==='local'||!snap.metadata.fromCache;
 }
 const dayFor=key=>{const d=S.garden['day_'+key];return typeof d==='number'?d:null;};
 function stopKeys(){
@@ -2358,7 +2373,7 @@ function renderLastTime(force){
   fill(box,card);
   if(!card) return;
   /* a few lines are enough here; the rest opens in place, and stays open while a thought is written */
-  const long=Array.from(card.children).filter(x=>!x.classList.contains('wkkick')),keep=card.querySelector(':scope>.ltrecap:nth-last-child(1 of .ltrecap)')||long[0];
+  const long=Array.from(card.children).filter(x=>!x.classList.contains('wkkick')),keep=long.filter(x=>x.classList.contains('ltrecap')).pop()||long[0];
   if(!keep||S.lastOpen||i||nz(((eff()[r.day]||{}).bible||{}).thought)||S.thoughtOpen===r.day) return;
   keep.classList.add('keep');card.classList.add('short');
   card.append(el('button',{type:'button',class:'notelink ltmore',onclick:()=>{S.lastOpen=true;card.classList.remove('short');card.querySelector('.ltmore').remove();const h=card.querySelector('.wkkick');h.tabIndex=-1;h.focus({preventScroll:true});}},'Read the rest'));
@@ -3844,6 +3859,8 @@ function onProgress(snap){
   }
   const pathKey=[S.bible.path,S.bible.topic,JSON.stringify(S.bible.topicDone||{}),S.bible.memorial,JSON.stringify([S.bible.start,S.bible.startAt,S.bible.stop])].join('|');
   if(pathKey!==S.pathKey||(first&&S.bibleSeen)){S.pathKey=pathKey;if(WK.draft) WK.paint(false);paintHabits();renderToday();}
+  /* the verse and the meeting days live in the garden's record, which may be the only thing that came */
+  renderVerse();renderMeet();
   if(S.tab==='library'&&S.lib==='bible') renderBible();
   if(S.tab==='review'&&S.rev==='overview') renderOverview();
   renderPath();
@@ -4000,7 +4017,14 @@ async function askWeek(){
    One verse to keep in mind, suggested from the week's reading. Only the reference is chosen and
    saved (v_ in the garden's record). The words shown are ones the person saved: in the Treasury,
    or in a daily text entry. */
-const VS={open:false,swap:false,week:'',text:null};
+const VS={open:false,swap:false,week:''};
+/* Words being typed are kept on this device, each under its own verse, until they are saved. */
+const verseDrafts=()=>window.DSL.settings.verseDrafts||{};
+function draftWords(label,week,text){
+  const m=Object.assign({},verseDrafts());
+  if(nz(text)) m[label]={w:week,t:text};else delete m[label];
+  window.DSL.saveSettings({verseDrafts:m});
+}
 const verseLabel=r=>r.label.replace(/^Psalms /,'Psalm ');
 const sameVerse=(a,b)=>a.bi===b.bi&&a.ch===b.ch&&a.v===b.v&&(a.v2||0)===(b.v2||0);
 function verseIdeas(k){
@@ -4008,6 +4032,7 @@ function verseIdeas(k){
   const r=weekReading(k,m),topic=r.ti?r.ti.t.days.flatMap(d=>findRefs(d[0])):[],last=lastReading();
   let chs=r.chs&&r.chs.length?r.chs:topic.length?topic.map(x=>gIndex(x.bi,x.ch)):refChapters(r.text);
   if(!chs.length&&last) chs=last.chs;
+  Object.keys(verseDrafts()).forEach(l=>add(findRefs(l)[0]));
   const mine=activeItems(COLL.verses).sort((a,b)=>a.createdAt-b.createdAt).map(v=>({r:findRefs(v.ref)[0],t:nz(v.text)})).filter(x=>x.r&&x.r.v);
   const key=bi=>(window.KEY_VERSES&&window.KEY_VERSES[BOOKS[bi][0]]||'').split(' ').filter(Boolean).map(x=>findRefs(BOOKS[bi][0]+' '+x)[0]);
   const inWeek=x=>chs.includes(gIndex(x.bi,x.ch));
@@ -4024,7 +4049,17 @@ function verseIdeas(k){
   if(!out.length){const a=key(findBook('Proverbs')),n=Math.floor(parseKey(k)/6048e5)%(a.length||1);a.slice(n).concat(a.slice(0,n)).forEach(add);}
   return out.slice(0,7);
 }
-const weekVerse=k=>findRefs(nz(S.garden['v_'+k])).find(r=>r.v)||verseIdeas(k)[0];
+/* One verse for the week: one with words still being typed, then the one chosen, then the suggestion.
+   The suggestion stays the same until the plan changes; it is remembered on this device only. */
+function weekVerse(k){
+  const ref=t=>findRefs(nz(t)).find(r=>r.v),d=verseDrafts(),held=ref(Object.keys(d).find(l=>d[l].w===k))||ref(S.garden['v_'+k]);
+  if(held) return held;
+  const plan=[readPath(),readPath()==='topics'?S.bible.topic:pathText(k),!!lastReading()].join('|'),was=window.DSL.settings.verseNow;
+  if(was&&was.w===k&&was.plan===plan&&ref(was.v)) return ref(was.v);
+  const r=verseIdeas(k)[0];
+  if(r&&S.daysLoaded&&['verses','weeks','days','progress'].every(c=>loadedCollections.has(c))) window.DSL.saveSettings({verseNow:{w:k,plan:plan,v:verseLabel(r)}});
+  return r;
+}
 /* the words saved for a verse, and the Treasury entry for it, if there is one */
 function savedWords(r){
   const hits=activeItems(COLL.verses).filter(v=>{const x=findRefs(v.ref);return x.length&&sameVerse(x[0],r);}).sort((a,b)=>b.updatedAt-a.updatedAt);
@@ -4034,8 +4069,11 @@ function savedWords(r){
   return {text:day?m[day].text.vtext:'',item:item,day:day};
 }
 function chooseVerse(r){
-  saveGarden({['v_'+mondayOf(todayKey())]:verseLabel(r)});
-  VS.open=false;VS.swap=false;VS.text=null;
+  const k=mondayOf(todayKey()),d=verseDrafts();
+  /* words typed for the verse being put aside wait under it, and it stays among the choices */
+  Object.keys(d).forEach(l=>{if(d[l].w===k) draftWords(l,'',d[l].t);});
+  saveGarden({['v_'+k]:verseLabel(r)});
+  VS.open=false;VS.swap=false;
   renderVerse(true);
 }
 /* Words typed here go into the Treasury. An entry that already has words is never written over. */
@@ -4047,15 +4085,16 @@ function saveWords(r,text){
     st.items[item.id]=item;
     enqueue('verses',item.id,clone(item),{id:item.id,text:text,updatedAt:at});
   }else createItem('verses',{ref:verseLabel(r),text:text});
-  VS.text=null;VS.open=true;
+  draftWords(verseLabel(r));
+  VS.open=true;
   renderVerse(true);
 }
 function renderVerse(force){
   const box=$('verseCard');
   if(!box) return;
   const k=mondayOf(todayKey());
-  if(VS.week!==k) Object.assign(VS,{week:k,open:false,swap:false,text:null});
-  const r=S.sel===todayKey()&&S.gardenReady&&S.bibleSeen?weekVerse(k):null;
+  if(VS.week!==k) Object.assign(VS,{week:k,open:false,swap:false});
+  const r=S.sel===todayKey()&&S.gardenReady&&S.bibleSeen&&S.weeksSeen?weekVerse(k):null;
   box.hidden=!r;
   if(!r){box.dataset.sig='';box.replaceChildren();return;}
   const w=savedWords(r),label=verseLabel(r),ideas=VS.swap?verseIdeas(k).filter(x=>!sameVerse(x,r)).slice(0,6):[];
@@ -4066,7 +4105,11 @@ function renderVerse(force){
   box.dataset.sig=sig;
   const kids=[el('p',{class:'kick',text:"This week's scripture"}),
     el('div',{class:'vrow'},el('h2',{class:'vref',tabindex:'-1',text:label}),
-      el('button',{type:'button',class:'btn ghost','data-k':'check','aria-expanded':String(VS.open),'aria-controls':'verseBack',onclick:()=>{VS.open=!VS.open;VS.swap=false;renderVerse(true);}},VS.open?'Hide':'Check',el('span',{class:'sr',text:' the words of '+label}))),
+      el('button',{type:'button',class:'btn ghost','data-k':'check','aria-expanded':String(VS.open),'aria-controls':'verseBack',onclick:()=>{
+        VS.open=!VS.open;VS.swap=false;
+        /* once it is being learned, it is the week's verse on every device */
+        if(VS.open&&S.gardenFresh&&!nz(S.garden['v_'+k])) saveGarden({['v_'+k]:label});
+        renderVerse(true);}},VS.open?'Hide':'Check',el('span',{class:'sr',text:' the words of '+label}))),
     VS.open?null:el('p',{class:'cardhint',text:'Recall it, then check.'})];
   const back=el('div',{id:'verseBack',hidden:!VS.open});
   if(VS.open){
@@ -4076,8 +4119,8 @@ function renderVerse(force){
         w.item?el('button',{type:'button',class:'notelink',onclick:()=>openTarget({coll:'verses',id:w.item.id})},'Open my notes on it'):el('p',{class:'hint',text:'From your daily text, '+fmtDay(parseKey(w.day))}));
     }else{
       const t=el('textarea',{id:'verseText',rows:3,placeholder:'Type or paste the verse'});
-      t.value=VS.text||'';
-      t.addEventListener('input',()=>{VS.text=t.value;autoGrow(t);});
+      t.value=(verseDrafts()[label]||{}).t||'';
+      t.addEventListener('input',()=>{draftWords(label,k,t.value);autoGrow(t);});
       fill(back,el('p',{class:'cardhint',text:'No words saved for this one yet. Open it in JW Library, then keep the words here for next time.'}),
         el('div',{class:'field'},el('label',{for:'verseText',text:'The words of '+label}),t),
         el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:()=>{if(nz(t.value)) saveWords(r,t.value.trim());else t.focus();}},'Save the words')));
@@ -4086,7 +4129,7 @@ function renderVerse(force){
   kids.push(back);
   if(VS.swap){
     const own=el('input',{type:'text',id:'verseOwn',autocomplete:'off',placeholder:'For example, Genesis 15:6'}),msg=el('p',{class:'hint',role:'status'});
-    const use=()=>{const x=findRefs(own.value.trim()).find(y=>y.v);if(!x){msg.textContent='Write it like "Genesis 15:6", with a verse.';own.focus();return;}chooseVerse(x);};
+    const use=()=>{const x=findRefs(own.value.trim().replace(/^((?:[1-3]\s*)?)([a-z])/,(m,a,b)=>a+b.toUpperCase())).find(y=>y.v);if(!x){msg.textContent='Write it like "Genesis 15:6", with a verse.';own.focus();return;}chooseVerse(x);};
     own.addEventListener('keydown',e=>{if(e.key==='Enter') use();});
     kids.push(el('div',{class:'vswap'},ideas.length?el('div',{class:'vpicks',role:'group','aria-label':'Other scriptures from my reading'},ideas.map(x=>el('button',{type:'button',onclick:()=>chooseVerse(x)},verseLabel(x)))):null,
       el('div',{class:'field'},el('label',{for:'verseOwn',text:'Or choose my own'}),el('div',{class:'bar'},own,el('button',{type:'button',class:'btn ghost',onclick:use},'Use'))),msg));
@@ -5140,16 +5183,19 @@ function pickTopic(id){
   saveBible({topic:id,topicStart:S.bible.topicStart,topicDone:none});
   afterPathChange();
 }
+function tickTopic(i,k){
+  const m=Object.assign({},S.bible.topicDone||{});
+  if(k) m[String(i)]=k; else delete m[String(i)];
+  S.bible.topicDone=m;
+  saveBible({topicDone:{[i]:k}});
+  noteReading(k?null:topicInfo().t.days[i][0]);
+}
 /* k is the day that gets the credit: the open day on Today, the real today on Week */
 function markTopic(i,on,k){
   const ti=topicInfo();
   if(!ti||!bibleReady()) return;
   k=k||draft.date;
-  const m=Object.assign({},S.bible.topicDone||{});
-  if(on) m[String(i)]=k; else delete m[String(i)];
-  S.bible.topicDone=m;
-  saveBible({topicDone:{[i]:on?k:''}});
-  noteReading(on?null:ti.t.days[i][0]);
+  tickTopic(i,on?k:'');
   const day=eff()[k];
   if(on&&!(day&&day.bible.done)) setDay(k,'bible',Object.assign({done:true},day&&nz(day.bible.ref)?{}:{ref:ti.t.days[i][0]}));
   renderPath();renderTodayChapters();
@@ -5802,10 +5848,17 @@ $('mprev').appendChild(svg(ICON_LEFT));
 $('mnext').appendChild(svg(ICON_RIGHT));
 $('dprev').appendChild(svg(ICON_LEFT));
 $('dnext').appendChild(svg(ICON_RIGHT));
-$('dprev').addEventListener('click',()=>goTo(keyOf(addDays(parseKey(S.sel),-1))));
-$('dnext').addEventListener('click',()=>{if(S.sel<todayKey()) goTo(keyOf(addDays(parseKey(S.sel),1)));});
+/* the arrow keeps the focus, for going on by keyboard */
+const stepDay=(b,n)=>()=>{const k=keyOf(addDays(parseKey(S.sel),n));if(k>todayKey()) return;goTo(k);(b.disabled?$('dateBtn'):b).focus({preventScroll:true});};
+$('dprev').addEventListener('click',stepDay($('dprev'),-1));
+$('dnext').addEventListener('click',stepDay($('dnext'),1));
 $('dateBtn').addEventListener('click',()=>openDayPick($('dayPick').hidden));
-$('pickDate').addEventListener('change',e=>{const k=e.target.value;if(/^\d{4}-\d\d-\d\d$/.test(k)&&k<=todayKey()) goTo(k);});
+/* a date box reports every half-typed date, so the day opens on Enter or the button */
+const openPicked=()=>{const k=$('pickDate').value,ok=/^\d{4}-\d\d-\d\d$/.test(k)&&k>=$('pickDate').min&&k<=todayKey();
+  $('pickMsg').textContent=ok?'':'Choose a full date, up to today.';
+  if(ok){goTo(k);$('dateBtn').focus({preventScroll:true});}else $('pickDate').focus();};
+$('pickDate').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();openPicked();}});
+$('pickGo').addEventListener('click',openPicked);
 $('prev').addEventListener('click',()=>goTo(keyOf(addDays(parseKey(S.sel),-7))));
 $('next').addEventListener('click',()=>{const t=todayKey();if(S.sel<t){const k=keyOf(addDays(parseKey(S.sel),7));goTo(k<t?k:t);}});
 $('jumpToday').addEventListener('click',()=>goTo(todayKey()));

@@ -22,15 +22,15 @@ FAKE_SYNC = """(()=>{
  const srv=()=>JSON.parse(localStorage.getItem('fake.srv')),put=s=>localStorage.setItem('fake.srv',JSON.stringify(s));
  const isO=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const deep=(a,b)=>{const o={...a};Object.keys(b).forEach(k=>{o[k]=isO(b[k])&&isO(o[k])?deep(o[k],b[k]):b[k];});return o;};
- const subs=new Set(),local=[],F=window.FAKE={ready:false,srv,put,fire:()=>subs.forEach(s=>s()),arrive:()=>{F.ready=true;F.fire();}};
+ const subs=new Set(),local=[],F=window.FAKE={ready:false,srv,put,fire:only=>subs.forEach(s=>{if(!only||s.path.endsWith('/'+only)) s();}),arrive:()=>{F.ready=true;F.fire();}};
  const view=()=>{const v=F.ready?srv():JSON.parse(localStorage.getItem('fake.cache')||'{}');local.forEach(w=>{v[w.p]=w.merge?deep(v[w.p]||{},w.data):w.data;});return v;};
  const query=path=>({limit:()=>query(path),where:()=>query(path),orderBy:()=>query(path),get:async()=>({docs:[],empty:true,forEach(){}}),onSnapshot(a,b){
   const next=typeof a==='function'?a:b,run=()=>{const v=view(),docs=Object.keys(v).filter(k=>k.startsWith(path+'/')&&!k.slice(path.length+1).includes('/')).map(k=>({id:k.slice(path.length+1),data:()=>JSON.parse(JSON.stringify(v[k]))}));
    next({docs,empty:!docs.length,forEach:f=>docs.forEach(f),metadata:{fromCache:!F.ready},docChanges:()=>[]});};
-  subs.add(run);if(F.ready||local.length||localStorage.getItem('fake.cache')) setTimeout(run,0);return()=>subs.delete(run);}});
+  run.path=path;subs.add(run);if(F.ready||local.length||localStorage.getItem('fake.cache')) setTimeout(run,0);return()=>subs.delete(run);}});
  const coll=path=>({...query(path),doc:id=>doc(path+'/'+(id||Math.random().toString(36).slice(2)))});
  const doc=p=>({id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:async o=>{if(!o) return {exists:false,data:()=>undefined};if(!F.ready) throw Object.assign(new Error('offline'),{code:'unavailable'});const v=srv()[p];return {exists:!!v,data:()=>v};},onSnapshot(a,b){setTimeout(()=>(typeof a==='function'?a:b)({exists:false,data:()=>undefined,metadata:{}}),0);return()=>{};},
-  update:async()=>{},delete:async()=>{},set:(data,o)=>{const w={p,data:JSON.parse(JSON.stringify(data)),merge:!!(o&&o.merge)};local.push(w);setTimeout(F.fire,0);
+  update:async()=>{},delete:async()=>{},set:(data,o)=>{const w={p,data:JSON.parse(JSON.stringify(data)),merge:!!(o&&o.merge)};local.push(w);setTimeout(()=>F.fire(),0);
    return new Promise(res=>{const t=()=>{if(!F.ready) return setTimeout(t,50);const s=srv();s[p]=w.merge?deep(s[p]||{},w.data):w.data;put(s);local.splice(local.indexOf(w),1);F.fire();res();};setTimeout(t,30);});}});
  const fs={enablePersistence:async()=>{},doc,collection:coll,collectionGroup:()=>query('none'),batch:()=>({set(){},delete(){},update(){},commit:async()=>{}})},firestore=()=>fs;
  firestore.FieldValue={serverTimestamp:()=>0,delete:()=>null,arrayUnion:()=>[],arrayRemove:()=>[],increment:()=>0};
