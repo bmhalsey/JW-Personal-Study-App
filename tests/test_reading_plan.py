@@ -22,7 +22,7 @@ at = lambda k, h=12: int(datetime.datetime.fromisoformat(k + 'T%02d:00:00+00:00'
 
 class ReadingPlan(unittest.TestCase):
     setUpClass, tearDownClass = base.WeekAndGarden.__dict__['setUpClass'], base.WeekAndGarden.__dict__['tearDownClass']
-    for name in ('tearDown', 'open', 'week', 'stop', 'button', 'plan', 'saved', 'seed', 'doc', 'server', 'backup_text', 'restore'):
+    for name in ('tearDown', 'open', 'week', 'step', 'stop', 'button', 'plan', 'saved', 'seed', 'doc', 'server', 'backup_text', 'restore'):
         locals()[name] = base.WeekAndGarden.__dict__[name]
 
     def setUp(self):
@@ -120,7 +120,8 @@ class ReadingPlan(unittest.TestCase):
         self.assertEqual(self.tiles(), ['Today Genesis 3-5', 'Sun Genesis 6-7'])
         self.assertNotRegex(self.page.locator('#view-week').inner_text().lower(), r'behind|late\b|overdue|missed')
         self.button('Today').click()
-        expect(self.page.locator('#weekHint')).to_contain_text('Today: Genesis 3-5')
+        self.step('bible')
+        expect(self.page.locator('#title-bible')).to_have_text('Genesis 3-5')
 
     def test_unfinished_chapters_move_along_only_when_asked(self):
         self.bible({0: [1, 2, 3]}, log={'0': at(d()), '1': at(d()), '2': at(d(1))})
@@ -188,10 +189,12 @@ class ReadingPlan(unittest.TestCase):
         self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-5', 'updatedAt': 5})
         self.seed('days', d(1), {'date': d(1), 'bible': {'done': True, 'ref': 'Genesis 2', 'gems': 'A made-up gem', 'note': 'Stay'}, 'updatedAt': 5})
         self.page.reload(wait_until='networkidle')
+        self.step('bible')
         card = self.page.locator('#lastTime .ltcard')
         expect(card).to_contain_text('Last time: Genesis 2Yesterday')
         expect(card).to_contain_text('forbids just one tree')
         expect(card).to_contain_text('A made-up gem')
+        card.get_by_role('button', name='Read the rest').click()
         card.get_by_role('button', name='+ Add a thought').click()
         self.page.locator('#lt-today').fill('A thought from today')
         # typed, then straight to another screen
@@ -320,7 +323,7 @@ class ReadingPlan(unittest.TestCase):
         self.button('Settings').click()
         self.page.evaluate("document.getElementById('pref-memorial').click()")
         self.button('Today').click()
-        self.page.locator('#toggle-bible').click()
+        self.step('bible')
         self.page.locator('#d-bible-ref').fill('Exodus 11')
         self.page.locator('#check-bible').click()
         self.page.wait_for_timeout(1000)
@@ -334,6 +337,7 @@ class ReadingPlan(unittest.TestCase):
         self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-10', 'updatedAt': 5})
         self.page.clock.set_system_time(datetime.datetime.fromisoformat(d(6) + 'T10:00:00'))
         self.page.reload(wait_until='networkidle')
+        self.step('bible')
         self.page.locator('#check-bible').click()
         expect(self.page.locator('#todayCh')).to_contain_text('Tap the chapters you read')
         self.saved()
@@ -357,7 +361,8 @@ class ReadingPlan(unittest.TestCase):
         self.bible({0: [1, 2, 3]}, log={str(g): at(d(2)) for g in range(3)})
         self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-14', 'updatedAt': 5})
         self.page.reload(wait_until='networkidle')
-        self.page.locator(f'[data-day="{d(1)}"]').click()
+        self.button('Previous day').click()
+        self.step('bible')
         self.page.locator('#check-bible').click()
         self.saved()
         self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2, 3]})
@@ -405,7 +410,7 @@ class ReadingPlan(unittest.TestCase):
                            {base.CLOUD + 'progress/bible': {'read': {'0': [1, 2, 3]}, 'path': 'whole', 'updatedAt': 5}})
         self.page.add_init_script(base.FAKE_SYNC)
         self.page.goto(base.URL)
-        self.page.locator('#toggle-bible').click()
+        self.step('bible')
         self.page.locator('#d-bible-ref').fill('Exodus 1-2')
         self.page.locator('#check-bible').click()
         self.page.wait_for_timeout(1000)
@@ -517,6 +522,7 @@ class ReadingPlan(unittest.TestCase):
                            {base.CLOUD + 'progress/bible': {'read': {'0': [1]}, 'path': 'whole', 'updatedAt': 5}, f'{base.CLOUD}days/{d(2)}': {'date': d(2), 'bible': {'ref': 'Leviticus 1'}, 'updatedAt': 5}})
         self.page.add_init_script(base.FAKE_SYNC)
         self.page.goto(base.URL)
+        self.step('bible')
         self.page.locator('#check-bible').click()
         self.page.wait_for_timeout(1000)
         self.page.evaluate('FAKE.arrive()')
@@ -527,7 +533,11 @@ class ReadingPlan(unittest.TestCase):
         self.bible({0: [1]}, log={'0': at(d())})
         self.seed('weeks', d(), {'start': d(), 'myReading': 'Genesis 1-5', 'updatedAt': 5})
         self.page.reload(wait_until='networkidle')
+        self.step('bible')
         self.page.locator('#check-bible').click()
+        # it moves on to what is left; going back to Reading undoes it
+        self.page.wait_for_timeout(700)
+        self.step('bible')
         self.page.locator('#check-bible').click()
         self.saved()
         self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1]})

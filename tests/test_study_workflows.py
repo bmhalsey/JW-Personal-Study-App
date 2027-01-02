@@ -39,6 +39,10 @@ class StudyWorkflows(unittest.TestCase):
         self.page.get_by_label('Note title', exact=True).fill(title)
         self.page.get_by_label('Study notes', exact=True).fill(body)
 
+    def step(self, key):
+        """picks one of Today's three: text, bible or study"""
+        self.page.locator(f'#habitTabs [data-k="{key}"]').click()
+
     def done(self):
         self.page.get_by_role('button', name='Done', exact=True).click()
         expect(self.page.locator('#statusText')).to_have_text('Saved on this device')
@@ -47,6 +51,7 @@ class StudyWorkflows(unittest.TestCase):
         self.page.get_by_role('button', name='Settings', exact=True).click()
 
     def test_free_writing_formatting_and_offline_persistence(self):
+        self.step('study')
         self.page.get_by_role('button', name='Write', exact=True).click()
         self.page.locator('.writing-dialog').get_by_label('Topic', exact=True).fill('Patient like Jehovah')
         ta = self.page.get_by_label('Study notes', exact=True)
@@ -60,11 +65,13 @@ class StudyWorkflows(unittest.TestCase):
         self.page.evaluate('navigator.serviceWorker.ready')
         self.context.set_offline(True)
         self.page.reload(wait_until='networkidle')
+        self.step('study')
         self.page.get_by_role('button', name='Continue writing', exact=True).click()
         expect(self.page.get_by_label('Study notes', exact=True)).to_have_value('**Patience** takes practice.')
         expect(self.page.locator('.writing-dialog').get_by_label('Topic', exact=True)).to_have_value('Patient like Jehovah')
 
     def test_question_connections_and_global_search(self):
+        self.step('study')
         self.page.get_by_role('button', name='Write', exact=True).click()
         self.page.get_by_label('Study notes', exact=True).fill('Patience grows over time.')
         dialog = self.page.locator('.writing-dialog')
@@ -134,6 +141,7 @@ class StudyWorkflows(unittest.TestCase):
         self.assertTrue(self.page.locator('[aria-label="Current streaks"]').is_visible())
         self.page.get_by_role('button', name='Today', exact=True).click()
         self.assertTrue(self.page.locator('.progress').is_visible())
+        self.step('study')
         self.assertEqual(self.page.get_by_role('button', name='Write', exact=True).count(), 1)
         self.settings()
         self.page.get_by_label('Show streak counters', exact=True).uncheck()
@@ -144,8 +152,8 @@ class StudyWorkflows(unittest.TestCase):
         for width in [390, 768, 1280]:
             self.page.set_viewport_size({'width': width, 'height': 900})
             self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
-        # on a computer, Today shows one section at a time; pick Personal study
-        self.page.locator('#habitTabs').get_by_role('button', name='Personal study').click()
+        # Today shows one thing at a time on every screen; pick Study
+        self.page.locator('#habitTabs').get_by_role('button', name='Study').click()
         self.page.get_by_role('button', name='Write', exact=True).click()
         ta = self.page.get_by_label('Study notes', exact=True)
         ta.fill('What I noticed')
@@ -211,8 +219,9 @@ class StudyWorkflows(unittest.TestCase):
         self.page.locator('#wkPanel').get_by_role('button', name='The last days', exact=True).first.click()
         expect(self.page.locator('.topiccard')).to_contain_text('2 Timothy 3:1-5')
         self.page.get_by_role('button', name='Today', exact=True).click()
-        expect(self.page.locator('#weekHint')).to_contain_text('Reading by topic: The last days')
-        self.page.locator('#toggle-bible').click()
+        self.step('bible')
+        expect(self.page.locator('#weekHint')).to_contain_text('Topic: The last days')
+        expect(self.page.locator('#title-bible')).to_have_text('2 Timothy 3:1-5')
         self.page.locator('#todayCh input[type=checkbox]').check()
         expect(self.page.locator('#progressText')).to_contain_text('1 of 3')
         self.page.reload(wait_until='networkidle')
