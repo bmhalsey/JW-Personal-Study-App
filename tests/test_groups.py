@@ -17,6 +17,8 @@ URL = os.environ.get('STUDY_TEST_URL', 'http://127.0.0.1:8000')
 FAKE = """(()=>{
  const copy=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x)),isO=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const F=window.FAKE={docs:JSON.parse(localStorage.getItem('fake.docs')||'{}'),mode:'ok',oldRules:localStorage.getItem('fake.old')==='1',log:[],waiting:[],subs:new Set()};
+ // F.stale: your choices as an out-of-date saved copy, until F.stale is cleared; F.keep: a comment the server will not delete
+ F.stale=JSON.parse(localStorage.getItem('fake.stale')||'null');F.keep='';
  F.cached=localStorage.getItem('fake.cached')==='1';
  const pend=[];
  const err=c=>Object.assign(new Error('Missing or insufficient permissions.'),{code:c});
@@ -34,7 +36,7 @@ FAKE = """(()=>{
   const go=m=>{
    if(m==='hang'){F.waiting.push(()=>go(F.mode));return;}
    if(m==='unreachable') return rej(err('unavailable'));
-   if(m==='refused'||ws.some(w=>blocked(w.p))) return rej(err('permission-denied'));
+   if(m==='refused'||ws.some(w=>blocked(w.p)||(F.keep&&w.k==='delete'&&w.p===F.keep))) return rej(err('permission-denied'));
    if(ws.some(w=>w.k==='update'&&!F.docs[w.p])) return rej(err('not-found'));
    ws.forEach(w=>{put(F.docs,copy(w));F.log.push(w.k+' '+w.p);});
    if(m.startsWith('lost')){F.mode='ok';fire();return setTimeout(()=>rej(err(m==='lost'?'permission-denied':'unavailable')),F.lostFor||0);}res();};
@@ -66,7 +68,7 @@ FAKE = """(()=>{
  const coll=path=>({...query(path,()=>true),doc:i=>doc(path+'/'+(i||id())),add:async data=>{const d=doc(path+'/'+id());await d.set(data);return d;}});
  const doc=p=>({path:p,id:p.split('/').pop(),collection:n=>coll(p+'/'+n),get:()=>read(p),
   set:(data,o)=>save([{k:'set',p,data,merge:!!(o&&o.merge)}]),update:data=>save([{k:'update',p,data}]),delete:()=>save([{k:'delete',p}]),
-  onSnapshot(...a){const [next,bad]=args(a);return listen(p,()=>{const s=snap(p.split('/').pop(),view()[p]);s.metadata.hasPendingWrites=unsent(p);next(s);},bad);}});
+  onSnapshot(...a){const [next,bad]=args(a);return listen(p,()=>{const old=F.stale&&p.startsWith('people/'),s=snap(p.split('/').pop(),old?F.stale:view()[p]);s.metadata.fromCache=!!old;s.metadata.hasPendingWrites=unsent(p);next(s);},bad);}});
  const ops=ws=>({set(d,data,o){ws.push({k:'set',p:d.path,data,merge:!!(o&&o.merge)});return this;},update(d,data){ws.push({k:'update',p:d.path,data});return this;},delete(d){ws.push({k:'delete',p:d.path});return this;}});
  const fs={enablePersistence:async()=>{},doc,collection:coll,
   batch:()=>{const ws=[];return {...ops(ws),commit:()=>save(ws)};},
@@ -442,6 +444,96 @@ class Groups(unittest.TestCase):
                 self.page.locator(switch).click()
                 self.shared(self.today, 'Third version')
                 self.shared(y, 'Yesterday')
+
+    def ago(self, n):
+        return self.page.evaluate("n=>SLAPP.keyOf(SLAPP.addDays(new Date(),-n))", n)
+
+    def mine(self, *days, kind='dt', gid='g1'):
+        """comments of Ann's that are in the group already"""
+        return {f"groups/{gid}/posts/{d}_u1{'_b' if kind == 'bible' else ''}": {'uid': 'u1', 'name': 'Ann', 'date': d, 'kind': kind, 'text': 'Shared on ' + d, 'ref': '', 'updatedAt': 2} for d in days}
+
+    def left(self, gid='g1'):
+        """what Ann still has in the group"""
+        return self.page.evaluate("g=>Object.keys(FAKE.docs).filter(p=>p.startsWith('groups/'+g+'/posts/')&&FAKE.docs[p].uid==='u1').map(p=>p.split('/').pop()).sort()", gid)
+
+    def until_left(self, *ids, gid='g1'):
+        for _ in range(60):
+            if self.left(gid) == sorted(ids):
+                break
+            self.page.wait_for_timeout(50)
+        self.assertEqual(self.left(gid), sorted(ids))
+
+    def two_groups(self):
+        """yesterday's comment is only in the journal; the one from the day before is in the first group"""
+        y, b = self.ago(1), self.ago(2)
+        docs = family(self.today)
+        for d, text in ((y, 'Not shared yet'), (b, 'Shared on ' + b)):
+            docs['users/u1/app/tracker/days/' + d] = {'date': d, 'updatedAt': 5, 'text': {'note': text}, 'bible': {'line': 'My line'}}
+        docs.update(self.mine(b))
+        docs['groups/g2'] = {'name': 'Second group', 'owner': 'u1', 'members': ['u1'], 'code': 'AAAABBBB', 'createdAt': 2}
+        return docs, y, b
+
+    def test_name_and_progress_share_nothing_new(self):
+        docs, y, b = self.two_groups()
+        self.sign_in(docs, tab=False)
+        self.page.wait_for_function('SLG._G.postsIn.g1&&SLG._G.postsIn.g2')
+        self.page.evaluate("()=>SLAPP.goSettings('shareSection')")
+        for _ in range(2):
+            self.page.locator('#s-sh-progress').click()
+        self.page.locator('#s-myname').fill('Anna')
+        self.page.locator('#s-myname').press('Enter')
+        # the new name is on what was there already, and nothing else went out
+        self.page.wait_for_function("p=>FAKE.docs[p].name==='Anna'", arg=f'groups/g1/posts/{b}_u1')
+        self.page.wait_for_function("FAKE.docs['groups/g1/members/u1'].name==='Anna'")
+        self.page.wait_for_timeout(300)
+        self.assertEqual((self.left(), self.left('g2')), ([b + '_u1'], []))
+        # the other switches share only what they are about
+        self.page.locator('#s-sh-bible').click()
+        self.until_left(b + '_u1', b + '_u1_b', y + '_u1_b')
+        self.until_left(b + '_u1_b', y + '_u1_b', gid='g2')
+
+    def test_turning_sharing_off_takes_out_old_comments_too(self):
+        days = [self.ago(n) for n in (3, 15, 60, 400)]
+        docs = {**family(self.today), **self.mine(*days), **self.mine(days[1], days[3], kind='bible'), 'people/u1': {'name': 'Ann', 'share': {'bible': True}}}
+        self.sign_in(docs, tab=False)
+        self.page.evaluate("()=>SLAPP.goSettings('shareSection')")
+        self.page.wait_for_function('SLG._G.postsIn.g1')
+        bible = [days[1] + '_u1_b', days[3] + '_u1_b']
+        self.page.wait_for_timeout(300)
+        self.assertEqual(len(self.left()), 6)
+        self.page.locator('#s-sh-comments').click()
+        self.until_left(*bible)
+        self.page.locator('#s-sh-g-g1').click()
+        self.until_left()
+        self.assertTrue(self.doc(f'groups/g1/posts/{self.today}_u2'))       # never anyone else's
+
+    def test_sharing_turned_off_before_the_group_has_loaded(self):
+        days = [self.ago(n) for n in (1, 15, 60)]
+        self.sign_in({**family(self.today), **self.mine(*days), 'people/u1': {'name': 'Ann', 'share': {'comments': False}}}, tab=False)
+        self.until_left()
+
+    def test_an_out_of_date_copy_of_your_choices_removes_nothing(self):
+        days = [self.ago(n) for n in (1, 15, 60)]
+        self.page.evaluate("()=>localStorage.setItem('fake.stale',JSON.stringify({name:'Ann',share:{comments:false},groupsOff:{g1:true}}))")
+        self.sign_in({**family(self.today), **self.mine(*days)}, tab=False)
+        self.page.wait_for_function('SLG._G.postsIn.g1')
+        self.page.wait_for_timeout(400)
+        self.assertEqual(len(self.left()), 3)
+        self.page.evaluate('()=>{FAKE.stale=null;FAKE.fire();}')
+        self.page.wait_for_timeout(400)
+        self.assertEqual(len(self.left()), 3)
+
+    def test_old_comment_that_cannot_be_taken_out_is_said_and_tried_again(self):
+        d = self.ago(15)
+        self.sign_in({**family(self.today), **self.mine(d, self.ago(16))}, tab=False)
+        self.page.wait_for_function('SLG._G.postsIn.g1')
+        self.page.evaluate("()=>SLAPP.goSettings('shareSection')")
+        self.page.evaluate('p=>{FAKE.keep=p;}', f'groups/g1/posts/{d}_u1')
+        self.page.locator('#s-sh-comments').click()
+        expect(self.page.locator('#shareNote')).to_contain_text('Some of your comments could not be taken out of Sample family.')
+        self.until_left(d + '_u1')
+        self.page.evaluate("()=>{FAKE.keep='';FAKE.fire();}")
+        self.until_left()
 
     def test_earlier_comment_can_be_shared_after_reopening(self):
         docs = family(self.today)
