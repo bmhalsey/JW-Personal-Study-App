@@ -180,7 +180,7 @@ async function fbInit(){
   return window.firebase;
 }
 // A durable outbox survives reloads, including when Firestore persistence is unavailable.
-let outbox={},outboxKey='',cloudRoot=null,cloudBusy=false,cloudError='';
+let outbox={},outboxKey='',cloudRoot=null,cloudBusy=false,cloudError='',sendTimer=0;
 function readOutbox(){
   const saved=JSON.parse(localStorage.getItem(outboxKey)||'{}');
   if(!saved||Array.isArray(saved)||typeof saved!=='object')throw new Error('Cannot read pending changes.');
@@ -191,6 +191,7 @@ function syncEvent(){window.dispatchEvent(new CustomEvent('dsl-sync',{detail:syn
 function syncStatus(){return {pending:Object.keys(outbox).length,error:cloudError};}
 async function sendOutbox(){
   if(cloudBusy||!cloudRoot||!navigator.onLine) return;
+  clearTimeout(sendTimer);
   cloudBusy=true;
   let later=false;
   try{
@@ -205,8 +206,8 @@ async function sendOutbox(){
           if(window.DSL.rebase&&key==='progress/bible'){
             /* the reading history is fitted onto what the account holds at this moment */
             let now;
-            try{now=await ref.get({source:'server'});}
-            catch(e){if(e&&e.code==='permission-denied') throw e;later=true;continue;}
+            try{now=await withTimeout(ref.get({source:'server'}),10000);}
+            catch(e){if(e&&(e.code==='permission-denied'||e.code==='unauthenticated')) throw e;later=true;continue;}
             data=window.DSL.rebase(item,now.exists?now.data():null);
           }
           await ref.set(data,{merge:true});
@@ -220,7 +221,7 @@ async function sendOutbox(){
       }catch(e){cloudError='Sync needs attention. Your changes are saved on this device. Retry or check your sign-in and connection.';syncEvent();break;}
     }
   }finally{cloudBusy=false;syncEvent();}
-  if(!cloudError&&Object.keys(outbox).length&&navigator.onLine) setTimeout(sendOutbox,later&&Object.keys(outbox).length===1?5000:1000);
+  if(!cloudError&&Object.keys(outbox).length&&navigator.onLine){clearTimeout(sendTimer);sendTimer=setTimeout(sendOutbox,later?5000:1000);}
 }
 function wrapRoot(root){
   cloudRoot=root;

@@ -338,6 +338,14 @@ class ReadingPlan(unittest.TestCase):
         expect(self.page.locator('#todayCh')).to_contain_text('Tap the chapters you read')
         self.saved()
         self.assertEqual(self.doc('progress', 'bible')['read'], {})
+        # one tap for all of them, and it can be taken back
+        self.button('I read Genesis 1-10').click()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['read'], {'0': list(range(1, 11))})
+        self.page.locator('#check-bible').click()
+        self.saved()
+        self.assertEqual(self.doc('progress', 'bible')['read'].get('0', []), [])
+        self.page.locator('#check-bible').click()
         # the chapters that are tapped are marked, and the day names them
         for ch in (1, 2):
             self.page.get_by_label(f'Genesis {ch}', exact=True).check()
@@ -388,6 +396,82 @@ class ReadingPlan(unittest.TestCase):
         self.page.evaluate("document.querySelector('#s-copylocal').click()")
         self.page.wait_for_timeout(2000)
         self.assertEqual(self.server('progress/bible')['read'], {'0': [1, 2, 3], '39': [1]})
+
+    def offline(self, on):
+        self.page.evaluate("on=>{Object.defineProperty(navigator,'onLine',{get:()=>!on,configurable:true});FAKE.ready=!on;if(!on){FAKE.fire();window.dispatchEvent(new Event('online'));}}", on)
+
+    def test_reading_ticked_before_sync_arrives_is_counted_later(self):
+        self.page.evaluate("d=>{localStorage.setItem('dsl.settings.v1',JSON.stringify({signedIn:true}));localStorage.setItem('fake.srv',JSON.stringify(d));}",
+                           {base.CLOUD + 'progress/bible': {'read': {'0': [1, 2, 3]}, 'path': 'whole', 'updatedAt': 5}})
+        self.page.add_init_script(base.FAKE_SYNC)
+        self.page.goto(base.URL)
+        self.page.locator('#toggle-bible').click()
+        self.page.locator('#d-bible-ref').fill('Exodus 1-2')
+        self.page.locator('#check-bible').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(4000)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1, 2, 3], '1': [1, 2]})
+
+    def test_an_unsent_tick_does_not_lock_the_reading_when_reopened_offline(self):
+        self.cloud({'progress/bible': {'read': {'0': [1, 2, 3]}, 'log': {'0': 1, '1': 1, '2': 1}, 'path': 'whole', 'updatedAt': 5},
+                    f'weeks/{d()}': {'start': d(), 'myReading': 'Genesis 1-10', 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        # from here on the sync library only has the copy it kept on this device
+        self.page.evaluate("localStorage.setItem('fake.cache',localStorage.getItem('fake.srv'))")
+        self.offline(True)
+        self.button('Genesis 4').click()
+        self.page.wait_for_timeout(1000)
+        self.page.add_init_script("if(localStorage.getItem('fake.cache')) Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true})")
+        self.page.reload()
+        self.week()
+        self.stop('read')
+        expect(self.button('Genesis 4')).to_have_attribute('aria-pressed', 'true')
+        self.button('Genesis 5').click()
+        self.page.wait_for_timeout(1000)
+        self.offline(False)
+        self.page.wait_for_timeout(4000)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1, 2, 3, 4, 5]})
+
+    def test_an_untick_counts_even_when_another_clock_is_ahead(self):
+        self.cloud({'progress/bible': {'read': {'0': [1, 2]}, 'log': {'0': at(d(1)), '1': at(d(2)) + 30 * 60000}, 'path': 'whole', 'updatedAt': 5}, f'weeks/{d()}': {'start': d(), 'myReading': 'Genesis 1-7', 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        self.button('Genesis 2').click()
+        self.page.wait_for_timeout(2000)
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [1]})
+
+    def test_old_chapters_stay_out_of_a_new_read_through(self):
+        out = self.page.evaluate("""()=>({
+            fresh: DSL.rebase({coll:'progress',id:'bible',data:{log:{0:1,1:1}}},{read:{},log:{}}),
+            same: DSL.rebase({coll:'progress',id:'bible',data:{log:{0:1,1:1}}},{read:{'0':[1]}})})""")
+        self.assertEqual(out, {'fresh': {}, 'same': {'log': {'0': 1}}})
+
+    def test_carrying_over_offline_keeps_a_plan_typed_elsewhere(self):
+        k = d(7)
+        self.cloud({'progress/bible': {'read': {'0': [1]}, 'path': 'whole', 'updatedAt': 5}, f'weeks/{d()}': {'start': d(), 'myReading': 'Genesis 1-3', 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        self.page.clock.set_system_time(datetime.datetime.fromisoformat(d(6) + 'T10:00:00'))
+        self.offline(True)
+        self.stop('read')
+        self.button('Carry over').click()
+        self.page.wait_for_timeout(1000)
+        self.page.evaluate("([p,v])=>{const s=FAKE.srv();s[p]=v;FAKE.put(s);}", [f'{base.CLOUD}weeks/{k}', {'start': k, 'myReading': 'Exodus 1-5; call Sam', 'updatedAt': 9}])
+        self.offline(False)
+        self.page.wait_for_timeout(4000)
+        w = self.server(f'weeks/{k}')
+        self.assertEqual((w['carryW'], w['myReading']), ('Genesis 2-3', 'Exodus 1-5; call Sam'))
+
+    def test_copying_this_device_never_replaces_a_note_in_the_account(self):
+        self.seed('days', d(), {'date': d(), 'updatedAt': 9, 'bible': {'done': True, 'note': 'Phone note', 'gem': 'Phone gem'}})
+        self.seed('days', d(1), {'date': d(1), 'updatedAt': 9, 'bible': {'done': True, 'note': 'Only on the phone'}})
+        self.cloud({f'days/{d()}': {'date': d(), 'updatedAt': 5, 'bible': {'note': 'Account note'}}, 'progress/bible': {'read': {}, 'updatedAt': 5}})
+        self.page.wait_for_timeout(500)
+        self.button('Settings').click()
+        self.page.evaluate("document.querySelector('#s-copylocal').click()")
+        self.page.wait_for_timeout(3000)
+        b = self.server(f'days/{d()}')['bible']
+        self.assertEqual((b['note'], b['gem'], b['done']), ('Account note', 'Phone gem', True))
+        self.assertEqual(self.server(f'days/{d(1)}')['bible']['note'], 'Only on the phone')
 
     def test_a_slip_on_today_marks_nothing_read(self):
         self.bible({0: [1]}, log={'0': at(d())})

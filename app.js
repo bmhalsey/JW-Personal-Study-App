@@ -1974,7 +1974,8 @@ function carryOver(from,to){
   else{
     /* kept in a box of their own, so a plan typed for that week, here or on another device, is never rewritten */
     const was=refList(w.carryW),patch={carryW:seqLabel(was.concat(left.filter(g=>!was.includes(g))))};
-    if(!nz(w.myReading)&&(S.mode==='local'||loadedCollections.has('weeks'))){
+    /* without a connection a plan typed elsewhere may not have arrived yet, so only the box is filled */
+    if(!nz(w.myReading)&&(S.mode==='local'||(navigator.onLine&&loadedCollections.has('weeks')))){
       const sug=suggestReading(to,{lead:left}),rest=sug?sug.chs.filter(g=>!left.includes(g)):[];
       if(rest.length) patch.myReading=seqLabel(rest);
     }
@@ -3353,6 +3354,8 @@ function chRead(g,wk){return isRead(g)&&!(rereading(g)&&(!wk||wk>=startWeek()));
 /* a day from before the reading was started again */
 const beforeStart=k=>!!S.bible.reread&&S.bible.startAt>0&&k<keyOf(new Date(S.bible.startAt));
 const readOn=(g,k)=>isRead(g)&&([S.bible.log[g],S.bible.again[g]].some(t=>t>2&&keyOf(new Date(t))===k)||(!(S.bible.log[g]>2)&&refDates()[g]===k));
+/* an untick always counts as later than the tick it takes back, even when another device's clock is ahead */
+const untickAt=(g,now)=>-Math.max(now,(S.bible.log[g]||0)+1);
 /* Marks chapters read or unread and saves only those. k is the day they were read, today if left
    out. Undoing a second reading brings back the first one; it never makes a chapter unread. */
 function markRead(gs,on,k){
@@ -3365,7 +3368,7 @@ function markRead(gs,on,k){
       else if(!whenRead(g)) patch.log[g]=at;
       else return;
     }else if(S.bible.reread&&S.bible.again[g]&&S.bible.again[g]>=S.bible.startAt) patch.again[g]=0;
-    else if(set.has(p.ch)){set.delete(p.ch);patch.log[g]=-now;}
+    else if(set.has(p.ch)){set.delete(p.ch);patch.log[g]=untickAt(g,now);}
     else return;
     Object.assign(S.bible.log,patch.log);Object.assign(S.bible.again,patch.again);
     if(set.has(p.ch)!==isRead(g)){
@@ -3544,7 +3547,7 @@ function countRead(){return Object.values(S.bible.read).reduce((a,x)=>a+x.length
 function rebaseBible(data,server){
   if(!data||!server) return data;
   const out=clone(data),log=out.log||{},has=normBible(server);
-  Object.keys(log).forEach(g=>{const s=has.log[g]||0,t=log[g];if(t===1?s!==0:t===2?s>0:t<0&&s>-t) delete log[g];});
+  Object.keys(log).forEach(g=>{const s=has.log[g]||0,t=log[g];if(t===1?s!==0||!(has.read[String(gPos(Number(g)).bi)]||[]).includes(gPos(Number(g)).ch):t===2?s>0:t<0&&s>-t) delete log[g];});
   Object.keys(out.read||{}).forEach(i=>{
     const set=new Set(has.read[i]||[]);
     for(let c=1;c<=BOOKS[i][1];c++){const t=log[CH_START[i]+c-1];if(t>0) set.add(c);else if(t<0) set.delete(c);}
@@ -3582,7 +3585,7 @@ function setBookRead(i,set){
 function unread(gs){
   const now=Date.now(),patch={read:{},log:{},again:{}};
   gs.forEach(g=>{const p=gPos(g),i=String(p.bi),left=(S.bible.read[i]||[]).filter(c=>c!==p.ch);
-    patch.read[i]=left;patch.log[g]=S.bible.log[g]=-now;patch.again[g]=S.bible.again[g]=0;
+    patch.read[i]=left;patch.log[g]=S.bible.log[g]=untickAt(g,now);patch.again[g]=S.bible.again[g]=0;
     if(left.length) S.bible.read[i]=left.slice(); else delete S.bible.read[i];});
   saveBible(patch);
 }
@@ -3703,7 +3706,7 @@ function renderBook(box){
 function onProgress(snap){
   onGarden(snap);
   const first=!S.bibleSeen;
-  S.bibleSeen=S.mode==='local'||!snap.metadata.fromCache||S.bibleSeen||(snap.docs.some(x=>x.id==='bible')&&!pending.has('progress/bible')&&!window.DSL.outbox().some(x=>x.coll==='progress'&&x.id==='bible'));
+  S.bibleSeen=S.mode==='local'||!snap.metadata.fromCache||snap.docs.some(x=>x.id==='bible')||S.bibleSeen;
   const d=snap.docs.find(x=>x.id==='bible');
   /* what is saved, plus what this device has not sent yet */
   let v=d?d.data():null;
@@ -3780,7 +3783,9 @@ function rangeText(chs){
 /* checking off Bible reading also counts those chapters in the read-through and the week's plan */
 function markReadQuiet(text,k){
   const chs=refList(text);
-  if(!chs.length||!bibleReady()) return;
+  if(!chs.length) return;
+  /* ticked before the saved reading was here: it is counted once it is */
+  if(!S.bibleSeen){waitFill('mark',k);bibleReady();return;}
   markRead(chs,true,k||draft.date);
   noteReading();
 }
@@ -3986,11 +3991,31 @@ function collectBackup(){
   pending.forEach(x=>{if(x.payload!==null)add(x.coll,x.id,x.payload);else docs.delete(x.coll+'/'+x.id);});
   return {app:'study-log',version:1,exportedAt:new Date().toISOString(),docs:[...docs.values()]};
 }
-/* join: entries from before signing in are added to the account's reading, never put in its place */
+/* what the other copy has where this one is blank */
+function gaps(mine,other,ticks){
+  const o={};
+  Object.keys(other||{}).forEach(k=>{
+    const a=mine[k],b=other[k],map=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+    if(k==='updatedAt'||b==null||b==='') return;
+    if(map(a)&&map(b)){const g=gaps(a,b,ticks);if(Object.keys(g).length) o[k]=g;}
+    else if(a==null||a===''||(Array.isArray(a)&&!a.length&&Array.isArray(b)&&b.length)||(ticks&&a===false&&b===true)) o[k]=b;
+  });
+  return o;
+}
+/* join: entries from before signing in are added to the account's, and never replace anything in it */
 function importDocs(list,join){
+  const have=new Map(join?collectBackup().docs.map(x=>[x.coll+'/'+x.id,x.data]):[]);
   const allowed=new Set(['days','weeks','months','ministry','quizzes','progress'].concat(Object.keys(COLL).map(k=>COLL[k].cfg.coll)));
   let n=0;
   list.forEach(x=>{
+    let part=null;
+    const mine=x&&have.get(x.coll+'/'+x.id);
+    if(mine&&!(x.coll==='progress'&&x.id==='bible')&&x.data&&typeof x.data==='object'){
+      part=gaps(mine,x.data,x.coll==='days'||x.coll==='weeks');
+      if(!Object.keys(part).length) return;
+      part.updatedAt=Date.now();
+      x={coll:x.coll,id:x.id,data:window.DSL.mergeParts(mine,part)};
+    }
     if(x&&typeof x.coll==='string'&&typeof x.id==='string'&&x.id&&allowed.has(x.coll)&&x.data&&typeof x.data==='object'){
       /* flowers and trees already in the garden stay when an older backup is restored */
       if(join&&x.coll==='progress'&&x.id==='bible'){
@@ -3998,7 +4023,7 @@ function importDocs(list,join){
         Object.keys(v.read).forEach(i=>{v.read[i].forEach(c=>{const g=gIndex(Number(i),c);if(!isRead(g)){patch.log[g]=v.log[g]>0?v.log[g]:2;(patch.read[i]=patch.read[i]||(S.bible.read[i]||[]).slice()).push(c);}});if(patch.read[i]) patch.read[i].sort((a,b)=>a-b);});
         if(Object.keys(patch.log).length){Object.assign(S.bible.read,clone(patch.read));Object.assign(S.bible.log,patch.log);saveBible(patch);}
       }
-      else if(x.coll==='progress'&&x.id==='garden'){S.garden=normGarden(Object.assign({},S.garden,x.data));enqueue('progress','garden',clone(S.garden),x.data);}
+      else if(x.coll==='progress'&&x.id==='garden'){S.garden=normGarden(Object.assign({},S.garden,x.data));enqueue('progress','garden',clone(S.garden),part||x.data);}
       else{
         /* shown at once as well: with no connection nothing else would, and the next edit to the
            old copy would undo the restore */
@@ -4014,7 +4039,7 @@ function importDocs(list,join){
           }
         }
         else if(x.coll==='progress'&&x.id==='bible'){S.bible=normBible(clone(x.data));placeMemo={};}
-        enqueue(x.coll,x.id,x.data);
+        enqueue(x.coll,x.id,x.data,part);
       }
       n++;
     }
@@ -4104,9 +4129,9 @@ function syncSection(D,set){
       el('button',{type:'button',class:local.length?'btn':'btn ghost',id:'s-copylocal',onclick:()=>{
         const list=D.localDump();
         if(!list.length){msg.textContent='Nothing on this device to copy.';return;}
-        if(!bibleReady()){msg.textContent='Still loading your entries. Try again in a moment.';return;}
+        if(!bibleReady()||!allLoaded()){msg.textContent='Your account\'s entries are still loading. Try again in a moment.';return;}
         const n=importDocs(list,true);
-        msg.textContent='Copying '+n+' entries into your account. If a day or item is in both places, this device\'s version is kept. Chapters read in either place are kept.';
+        msg.textContent=n?'Adding '+n+' entries to your account. Nothing already in your account is replaced. Where both have something written in the same place, your account\'s version stays there, and this device\'s copy is kept on this device.':'Everything on this device that could be added is already in your account.';
       }},'Copy this device\'s entries to my account'),
       el('button',{type:'button',class:'btn ghost',id:'s-signout',onclick:async()=>{
         try{await D.cloudSignOut();}catch(e){}
@@ -4969,16 +4994,24 @@ function renderTodayChapters(){
       });
       return el('div',{class:'chrow'},cb,el('label',{for:id,text:rangeLabel(g,g)}),el('a',{class:'reflink',href:chapterHref(g)},'Open'));
     })),
-    draft.bible.done&&!nz(draft.bible.ref)?el('p',{class:'hint',role:'status',text:'Tap the chapters you read, and they will be marked.'}):'',
+    draft.bible.done&&!nz(draft.bible.ref)?el('div',{},el('p',{class:'hint',role:'status',text:'Tap the chapters you read, and they will be marked.'}),
+      chs.length>1?el('button',{type:'button',class:'link',id:'readAll',onclick:()=>{
+        if(!bibleReady()) return;
+        const wk=mondayOf(draft.date),now=chs.filter(g=>!chRead(g,wk));
+        markRead(now,true,draft.date);noteReading();
+        draft.bible.ref=seqLabel(chs);S.autoRead={date:draft.date,ref:draft.bible.ref,chs:now};
+        touchDay();paintHabits();renderProgress();renderStreaks();
+      }},'I read '+seqLabel(chs)):''):'',
     offPlan.has(draft.date)?null:el('button',{type:'button',class:'link',style:'align-self:flex-start',onclick:()=>{offPlan.add(draft.date);expanded.add('bible');paintHabits();const r=$('d-bible-ref');if(r) r.focus();}},'Read something different?')||'',memo||'');
 }
 const dtLine=d=>d.quote+'—'+d.ref+(/[.!?]$/.test(d.ref)?'':'.');
 /* Filling a box in for someone waits until the saved day is here, so it can never replace what
    they wrote in it on another device. What is waiting is remembered on this device, so a morning
    without a connection catches up later, even after the app was closed. */
-function waitFill(habit){
+function waitFill(habit,k){
   const w=clone(window.DSL.settings.fillWait||{});
-  w[draft.date]=Object.assign({},w[draft.date],{[habit]:1});
+  k=k||draft.date;
+  w[k]=Object.assign({},w[k],{[habit]:1});
   window.DSL.saveSettings({fillWait:w});
 }
 /* What one tap on "Bible reading" may mark as read for a day: what was already ticked that day, else
@@ -4993,7 +5026,7 @@ function dayShare(k){
 }
 function fillPlanRef(){
   if(draft.bible.ref.trim()) return;
-  if(!dayKnown(draft.date)){waitFill('bible');return;}
+  if(!dayKnown(draft.date)||!S.bibleSeen){waitFill('bible');return;}
   draft.bible.ref=seqLabel(dayShare(draft.date));
 }
 function fillLater(){
@@ -5007,7 +5040,8 @@ function fillLater(){
       const d=dtFor(k);
       if(d) setDay(k,'text',Object.assign({vtext:dtLine(d)},day.text.ref.trim()?{}:{ref:d.ref}));
     }
-    if(w[k].bible&&day.bible.done&&!day.bible.ref.trim()){
+    if(w[k].mark&&day.bible.done&&day.bible.ref.trim()) markReadQuiet(day.bible.ref,k);
+    else if((w[k].bible||w[k].mark)&&day.bible.done&&!day.bible.ref.trim()){
       const ref=seqLabel(dayShare(k));
       if(ref){setDay(k,'bible',{ref:ref});markReadQuiet(ref,k);}
     }
