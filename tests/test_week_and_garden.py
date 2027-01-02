@@ -553,6 +553,53 @@ class WeekAndGarden(unittest.TestCase):
         expect(self.page.locator('#d-text-note')).to_have_value('Restored')
         self.assertIn('Restored', self.backup_text())
 
+    def test_a_restore_reaches_an_entry_that_is_open(self):
+        q = {'id': 'q1', 'text': 'Why?', 'answer': 'Old answer', 'status': 'open', 'createdAt': 1, 'updatedAt': 1000}
+        self.seed('questions', 'q1', q)
+        self.page.reload(wait_until='networkidle')
+        self.button('Library').click()
+        self.page.locator('#libTabs button', has_text='Follow-up').click()
+        self.page.get_by_role('button', name=re.compile('Why')).first.click()
+        box = self.page.locator('#f-questions-answer')
+        self.restore(json.dumps({'app': 'study-log', 'version': 1, 'docs': [{'coll': 'questions', 'id': 'q1', 'data': {**q, 'answer': 'Restored answer', 'updatedAt': 3}}]}))
+        self.button('Library').click()
+        expect(box).to_have_value('Restored answer')
+        box.press('End')
+        box.press_sequentially('!')
+        self.saved()
+        self.assertEqual(self.doc('questions', 'q1')['answer'], 'Restored answer!')
+
+    def test_a_morning_without_a_connection_catches_up_later(self):
+        today, other = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday(1, 1)
+        k = self.monday()
+        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'39': [5]}, 'path': 'whole', 'updatedAt': 5},
+                    f'days/{other}': {'date': other, 'updatedAt': 5, 'text': {'note': 'n'}}})
+        self.button('Today').click()
+        self.page.locator('#check-bible').click()
+        self.page.wait_for_timeout(900)
+        # closed and opened again before it ever connected
+        self.page.reload()
+        self.page.wait_for_timeout(500)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(2500)
+        ch = self.page.evaluate('(new Date().getDay()+6)%7') + 1
+        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis {ch}')
+        self.assertEqual(self.server('progress/bible')['read'], {'0': [ch], '39': [5]})
+
+    def test_ticking_the_daily_text_early_never_fills_in_bible_reading(self):
+        today, k = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday()
+        self.cloud({f'weeks/{k}': {'start': k, 'myReading': 'Genesis 1-7', 'updatedAt': 5}, 'progress/bible': {'read': {'39': [5]}, 'path': 'whole', 'updatedAt': 5},
+                    f'days/{today}': {'date': today, 'updatedAt': 5, 'bible': {'done': True, 'ref': '', 'note': 'Read something else'}}})
+        self.button('Today').click()
+        self.page.locator('#check-text').click()
+        self.page.wait_for_timeout(900)
+        self.page.evaluate('FAKE.arrive()')
+        self.page.wait_for_timeout(2000)
+        v = self.server(f'days/{today}')
+        self.assertTrue(v['text']['done'])
+        self.assertEqual((v['bible']['ref'], v['bible']['note']), ('', 'Read something else'))
+        self.assertEqual(self.server('progress/bible')['read'], {'39': [5]})
+
     def test_no_screen_says_null(self):
         self.week()
         self.page.locator('#weekMore > summary').click()

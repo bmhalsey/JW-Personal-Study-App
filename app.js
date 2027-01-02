@@ -587,7 +587,7 @@ async function pump(){
     }
   }finally{
     writing=false;
-    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();}
+    if(!pending.size){updateSyncStatus();[WK,MO,MIN].forEach(st=>st.sync());if(syncDraft()) renderToday();fillLater();}
   }
 }
 function newId(coll){
@@ -3536,7 +3536,14 @@ function importDocs(list){
         const form=[WK,MO,MIN].find(st=>st.coll===x.coll),list=Object.values(COLL).find(st=>st.cfg.coll===x.coll);
         if(x.coll==='days'){S.days[x.id]=normDay(clone(x.data),x.id);dayGuess.delete(x.id);}
         else if(form) form.map[x.id]=form.norm(clone(x.data),x.id);
-        else if(list) list.items[x.id]=list.cfg.norm(clone(x.data),x.id);
+        else if(x.coll==='quizzes') S.quizzes[x.id]=normQuiz(clone(x.data),x.id);
+        else if(list){
+          const it=list.items[x.id]=list.cfg.norm(clone(x.data),x.id);
+          if(list.draft&&list.draft.id===x.id){
+            clearTimeout(list.timer);list.timer=null;list.draft=clone(it);list.base=clone(it);
+            if(list.cfg.key==='lessons') paintLesson(false);else paintEditor(list,false);
+          }
+        }
         else if(x.coll==='progress'&&x.id==='bible') S.bible=normBible(clone(x.data));
         enqueue(x.coll,x.id,x.data);
       }
@@ -4007,7 +4014,6 @@ function onDays(snap){
     if(!writing&&dayTimer===null&&pending.size===0) updateSyncStatus();
   }
   syncDraft();
-  fillLater();
   if(S.studyCredit) creditStudy(S.studyCredit);
   renderToday();
   if(S.tab==='review'){renderMastStats();if(S.rev==='overview') renderOverview();}
@@ -4099,6 +4105,7 @@ async function dtLoadAll(){
     all.forEach(y=>{if(y&&y.year&&y.days) DT.years[y.year]=y;});
   }catch(e){}
   DT.ready=true;
+  fillLater();
   renderDailyCard();
   paintHabits();
   paintDtHints();
@@ -4479,27 +4486,40 @@ function renderTodayChapters(){
 }
 const dtLine=d=>d.quote+'—'+d.ref+(/[.!?]$/.test(d.ref)?'':'.');
 /* Filling a box in for someone waits until the saved day is here, so it can never replace what
-   they wrote in it on another device; fillLater() catches up then. */
-let fillWait='';
+   they wrote in it on another device. What is waiting is remembered on this device, so a morning
+   without a connection catches up later, even after the app was closed. */
+function waitFill(habit){
+  const w=clone(window.DSL.settings.fillWait||{});
+  w[draft.date]=Object.assign({},w[draft.date],{[habit]:1});
+  window.DSL.saveSettings({fillWait:w});
+}
 function fillPlanRef(){
   if(draft.bible.ref.trim()) return;
-  if(!dayKnown(draft.date)){fillWait=draft.date;return;}
+  if(!dayKnown(draft.date)){waitFill('bible');return;}
   const pl=todayPlan(draft.date);
   if(pl&&pl.today) draft.bible.ref=pl.today;
 }
 function fillLater(){
-  if(!S.fresh||!fillWait) return;
-  const mine=fillWait===draft.date;fillWait='';
-  if(!mine) return;
-  const was=draft.text.vtext+'|'+draft.bible.ref;
-  if(hasContent(draft.text)) fillDtScripture();
-  if(draft.bible.done&&!draft.bible.ref.trim()){fillPlanRef();if(S.bibleSeen) markReadQuiet(draft.bible.ref);}
-  if(was!==draft.text.vtext+'|'+draft.bible.ref){touchDay();paintHabits();}
+  const w=window.DSL.settings.fillWait;
+  if(!w||!Object.keys(w).length||!S.fresh||!allLoaded()||!S.bibleSeen||!DT.ready||writing||pending.size||dayTimer!==null) return;
+  window.DSL.saveSettings({fillWait:{}});
+  Object.keys(w).sort().forEach(k=>{
+    const day=eff()[k];
+    if(!day) return;
+    if(w[k].text&&hasContent(day.text)&&!day.text.vtext.trim()){
+      const d=dtFor(k);
+      if(d) setDay(k,'text',Object.assign({vtext:dtLine(d)},day.text.ref.trim()?{}:{ref:d.ref}));
+    }
+    if(w[k].bible&&day.bible.done&&!day.bible.ref.trim()){
+      const pl=todayPlan(k);
+      if(pl&&pl.today){setDay(k,'bible',{ref:pl.today});markReadQuiet(pl.today);}
+    }
+  });
 }
 function fillDtScripture(){
   const d=dtFor(draft.date),t=draft.text;
   if(!d||t.vtext.trim()) return false;
-  if(!dayKnown(draft.date)){fillWait=draft.date;return false;}
+  if(!dayKnown(draft.date)){waitFill('text');return false;}
   if(!t.ref.trim()) t.ref=d.ref;
   t.vtext=dtLine(d);
   return true;
@@ -4889,6 +4909,7 @@ function openWriting(session){
       renderColl(st);renderHome();
     }
     dialog.remove();if(writingDialog===dialog){writingDialog=null;writingSession=null;}
+    newDay();
   });
   ta.focus();
 }
@@ -5024,14 +5045,17 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
 document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.addEventListener('click',()=>{if(S.weekMode==='garden') S.weekMode='week';setTab(b.dataset.tab);}));
 $('histSearch').addEventListener('input',e=>{S.hq=e.target.value;S.histLimit=30;renderHistory();});
 $('more').addEventListener('click',()=>{S.histLimit+=30;renderHistory();});
+/* a new day began while the app was open; an open writer finishes the day it was opened on first */
+function newDay(){
+  const t=todayKey();
+  if(t===lastToday||(writingDialog&&writingDialog.open)) return;
+  const wasToday=draft.date===lastToday&&dayTimer===null;
+  lastToday=t;
+  if(wasToday) goTo(t); else renderToday();
+}
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible'){flushAll();return;}
-  const t=todayKey();
-  if(t!==lastToday){
-    const wasToday=draft.date===lastToday&&dayTimer===null&&!(writingDialog&&writingDialog.open);
-    lastToday=t;
-    if(wasToday) goTo(t); else renderToday();
-  }
+  newDay();
 });
 
 /* ---------- start ---------- */
@@ -5098,7 +5122,7 @@ window.SLAPP={el:el,svg:svg,ICON_LEFT:ICON_LEFT,ICON_RIGHT:ICON_RIGHT,$:$,todayK
     const query=S.root.collection(coll).orderBy(field,'desc');
     const receive=s=>{
       if(S.mode==='local'||!s.metadata.fromCache)loadedCollections.add(coll);
-      ok(s);renderHome();
+      ok(s);renderHome();fillLater();
       if(activeSearchRender)activeSearchRender();
     };
     if(S.mode==='cloud')query.onSnapshot({includeMetadataChanges:true},receive,onErr);
