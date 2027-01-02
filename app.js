@@ -20,6 +20,8 @@ const HABITS=[
     {prop:'ref',label:'What I read',hint:'For example, Genesis 1-2',showIf:s=>showReadBox(s)},
     {type:'slot',id:'kindPick'},
     {prop:'line',label:'In one sentence, what was this about?',multi:true,hint:'Busy day? This line and the tick box are enough.'},
+    /* written later, from the "Last time" card */
+    {prop:'thought',label:'A thought I added later',multi:true,showIf:s=>!!nz(s.thought)},
     {type:'slot',id:'deeperBtn'},
     {type:'group',style:'plain',gid:'deep',showIf:s=>deepVisible(s),fields:[
       {prop:'summary',label:'What happened?',multi:true},
@@ -44,8 +46,8 @@ const HABITS=[
     {prop:'apply',label:'How I can apply it',multi:true},
     {prop:'question',label:'Question to look into next',multi:true}]}
 ];
-const HPROPS=['title','ref','vtext','line','gems','summary','principle','reasons','note','apply','people','keepLine','fulfil','verse','verseWhy','question','help','verseSaved','qSaved','kind'];
-const TEXTPROPS=['ref','vtext','line','gems','summary','principle','reasons','note','apply','people','keepLine','fulfil','verse','verseWhy','question','help'];
+const HPROPS=['title','ref','vtext','line','gems','summary','principle','reasons','note','apply','people','keepLine','fulfil','verse','verseWhy','question','help','verseSaved','qSaved','kind','thought'];
+const TEXTPROPS=['ref','vtext','line','gems','summary','principle','reasons','note','apply','people','keepLine','fulfil','verse','verseWhy','question','help','thought'];
 
 const WEEK_GOALS=['Complete the assigned reading','Identify what the passage teaches about Jehovah','Study one character, event, or question','Choose one personal application'];
 const WEEK_SUMMARY=[
@@ -65,7 +67,7 @@ const has=(...ps)=>d=>ps.some(p=>d[p]===true||(typeof d[p]==='string'&&nz(d[p]))
 /* What the path on Week writes. These names have been in use since the first version where they
    existed before (mwPrep is "Studied", famTake is the Family Worship note), so old weeks light up too. */
 const PATH_FIELDS=[
-  {prop:'myReading'},
+  {prop:'myReading'},{prop:'carry'},
   {prop:'mwPrep',type:'check'},{prop:'mwReady',type:'check'},{prop:'mwAttend',type:'check'},{prop:'mwOff',type:'check'},
   {prop:'wtPrep',type:'check'},{prop:'weReady',type:'check'},{prop:'weAttend',type:'check'},{prop:'weOff',type:'check'},
   {prop:'family',type:'check'},
@@ -214,7 +216,7 @@ function showReadBox(s){
   if(readPath()==='topics'&&!offPlan.has(draft.date)){const ti=topicInfo();return !!nz(s.ref)&&!(ti&&ti.t.days.some(d=>d[0]===nz(s.ref)));}
   const chs=todayChapters(draft.date);
   if(!chs.length||offPlan.has(draft.date)) return true;
-  return !!nz(s.ref)&&nz(s.ref)!==rangeLabel(chs[0],chs[chs.length-1]);
+  return !!nz(s.ref)&&nz(s.ref)!==seqLabel(chs);
 }
 function setFieldLabel(wrap,num,text,hint){
   const lab=wrap.querySelector('label'),inp=wrap.querySelector('textarea,input');
@@ -536,7 +538,7 @@ function normQuiz(v,id){
 
 /* ---------- state and saving ---------- */
 const S={root:null,connecting:true,days:{},quizzes:{},sel:todayKey(),weekSel:mondayOf(todayKey()),monthSel:monthOf(new Date()),
-  tab:'today',lib:'shelf',rev:'overview',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},rounds:0,updatedAt:0},garden:{updatedAt:0},mode:'local'};
+  tab:'today',lib:'shelf',rev:'overview',fresh:false,daysLoaded:false,histLimit:30,hq:'',bible:{read:{},log:{},again:{},start:null,startAt:0,stop:null,rounds:0,updatedAt:0},garden:{updatedAt:0},mode:'local'};
 let draft=normDay(null,S.sel);
 let expanded=new Set();
 const moreOpen=new Set();
@@ -1249,6 +1251,7 @@ function renderStreaks(){
 
 /* ---------- today ---------- */
 function touchDay(){
+  placeMemo={};
   draft.updatedAt=Date.now();
   setStatus('Saving...');
   clearTimeout(dayTimer);
@@ -1266,7 +1269,7 @@ function commitDay(){
   HABITS.forEach(hb=>{const was=base[hb.key]||{},now=full[hb.key];
     Object.keys(now).forEach(p=>{if(JSON.stringify(was[p])!==JSON.stringify(now[p])){(write[hb.key]=write[hb.key]||{})[p]=now[p];changed++;}});});
   dayBase=clone(full);
-  if(!changed) return;
+  if(!changed){updateSyncStatus();return;}
   /* kept here too: with no connection nothing else would show it again after switching days */
   if(!dayKnown(full.date)) dayGuess.add(full.date);
   S.days[full.date]=clone(full);
@@ -1289,7 +1292,7 @@ function buildHabits(){
   HABITS.forEach(hb=>{
     const k=hb.key;
     const check=el('button',{type:'button',class:'check',role:'checkbox','aria-checked':'false','aria-label':hb.label+' done',id:'check-'+k,
-      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible'&&draft[k].done){fillPlanRef();markReadQuiet(draft.bible.ref);}touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
+      onclick:()=>{draft[k].done=!draft[k].done;if(k==='text'&&draft[k].done) fillDtScripture();if(k==='bible') tickBible();touchDay();paintHabits();renderProgress();renderStreaks();}},svg(ICON_CHECK));
     const sum=el('p',{class:'habit-sum',id:'sum-'+k});
     const write=hb.writer?el('button',{type:'button',class:'btn ghost',id:'write-'+k,onclick:()=>openWriting({kind:'day',habit:k})},'Write'):null;
     const tg=el('button',{type:'button',class:'toggle',id:'toggle-'+k,'aria-expanded':'false','aria-controls':'body-'+k,
@@ -1331,9 +1334,25 @@ function buildHabits(){
     }
     box.append(el('section',{class:'habit',id:'habit-'+k},
       el('div',{class:'habit-head'},check,el('div',{class:'habit-title'},el('h3',{text:hb.label}),sum,el('small',{class:'hint',id:'edited-'+k})),write),
-      el('div',{class:'habit-extra',id:'extra-'+k},k==='bible'?body.querySelector('#todayCh'):k==='study'?el('div',{id:'nextBook'}):null),
+      el('div',{class:'habit-extra',id:'extra-'+k},k==='bible'?[el('div',{id:'lastTime'}),body.querySelector('#todayCh')]:k==='study'?el('div',{id:'nextBook'}):null),
       el('div',{class:'habit-details'},tg,body)));
   });
+}
+/* Ticking Bible reading fills in the day's chapters and marks them read. Unticking it again right
+   away takes back exactly that, so a slip never leaves a chapter marked that was not read. */
+function tickBible(){
+  const b=draft.bible,was=S.autoRead;
+  S.autoRead=null;
+  if(b.done){
+    const empty=!nz(b.ref);
+    fillPlanRef();
+    const chs=refList(b.ref).filter(g=>!chRead(g));
+    if(chs.length&&S.bibleSeen) S.autoRead={date:draft.date,ref:empty?b.ref:null,chs:chs};
+    markReadQuiet(b.ref);
+  }else if(was&&was.date===draft.date&&bibleReady()){
+    markRead(was.chs,false);noteReading(was.chs);
+    if(was.ref&&b.ref===was.ref) b.ref='';
+  }
 }
 /* On a phone the daily text and this week's reading sit inside their cards; on a computer
    they stay on the left, beside the section you are writing in. */
@@ -1528,10 +1547,12 @@ function dotsEl(day){
    The panel under it shows one stop at a time and is redrawn only when something in it changed,
    never while a box in it is being typed in. */
 const FLOWER_ICON='<svg viewBox="-12 -12 24 24" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cy="-5.500" r="4.300"/><circle cx="5.200" cy="-1.700" r="4.300"/><circle cx="3.200" cy="4.400" r="4.300"/><circle cx="-3.200" cy="4.400" r="4.300"/><circle cx="-5.200" cy="-1.700" r="4.300"/></g><circle r="3.400" fill="#855006"/></svg>';
+const FLY_ICON='<svg viewBox="0 0 50 44" width="22" height="20" aria-hidden="true"><g fill="#F2A93B"><path d="M24 22 C18 2 2 0 3 11 C4 21 14 24 24 22Z M26 22 C32 2 48 0 47 11 C46 21 36 24 26 22Z M24 23 C12 24 6 30 10 37 C15 44 23 34 24 23Z M26 23 C38 24 44 30 40 37 C35 44 27 34 26 23Z"/></g><path d="M25 13 V34" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
 const WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const STOP_NAME={text:'Daily text',read:'Bible reading',mw:'Midweek',we:'Weekend',fam:'Family Worship',min:'Ministry'};
 const STOP_TITLE=Object.assign({},STOP_NAME,{mw:'Midweek meeting',we:'Weekend meeting',look:'Look back on your week'});
-const DAY_STOPS=['mw','fam','min','we'];
+/* Family Worship is a bonus, not a step: it has no day, and the light and the trees never wait for it */
+const DAY_STOPS=['mw','min','we'];
 const NOTE_OF={mw:'mwNote',we:'weNote',fam:'famTake',min:'minNote'};
 const LOOK=['jehovah','application','lookNext'];
 const nextWeekKey=(k,n)=>keyOf(addDays(parseKey(k),7*(n==null?1:n)));
@@ -1561,10 +1582,11 @@ function onGarden(snap){
 }
 const dayFor=key=>{const d=S.garden['day_'+key];return typeof d==='number'?d:null;};
 function stopKeys(){
-  const guess={mw:2.5,fam:3.5,min:5.5,we:6.5},at=k=>{const d=dayFor(k);return d==null?guess[k]:d;};
-  const fam=FAM_ON()||nz((weekDoc(S.weekSel)||{}).famTake);
-  return ['text','read'].concat(DAY_STOPS.filter(k=>k!=='fam'||fam).sort((a,b)=>at(a)-at(b)||DAY_STOPS.indexOf(a)-DAY_STOPS.indexOf(b)));
+  const guess={mw:2.5,min:5.5,we:6.5},at=k=>{const d=dayFor(k);return d==null?guess[k]:d;};
+  return ['text','read'].concat(DAY_STOPS.slice().sort((a,b)=>at(a)-at(b)||DAY_STOPS.indexOf(a)-DAY_STOPS.indexOf(b)));
 }
+/* hidden by the setting, unless something was written or ticked that week */
+const famShown=k=>{const w=weekDoc(k)||{};return FAM_ON()||!!w.family||!!nz(w.famTake);};
 /* "Genesis 1-3; Exodus 2" from a list of chapters in any order */
 function listLabel(gs){
   const a=Array.from(new Set(gs)).sort((x,y)=>x-y),out=[];
@@ -1582,9 +1604,9 @@ function weekReading(k,m){
     return {kind:'topic',ti:ti,rows:rows,n:n,of:rows.length,text:ti.t.days.map(d=>d[0]).join('; '),done:(!!n&&n===rows.length)||!!rec,rec:rec};
   }
   const all=t=>{const c=refChapters(t);return c.length>0&&c.every(isRead);};
-  const text=pathText(k)||(k<cur?nz(w.myReading):''),chs=refChapters(text);
+  const text=pathText(k)||(k<cur?nz(w.myReading):''),chs=refList(text);
   if(chs.length){
-    const n=chs.filter(isRead).length;
+    const n=chs.filter(g=>chRead(g,k)).length;
     return {kind:'ch',chs:chs,n:n,of:chs.length,text:text,done:n===chs.length||!!rec||(k<cur&&(all(w.myReading)||all(w.reading))),rec:rec};
   }
   /* nothing planned: reading on five days is a week of reading too */
@@ -1633,7 +1655,8 @@ const dayGuess=new Set();
 const dayKnown=k=>S.fresh||(!!S.days[k]&&!dayGuess.has(k));
 function setDay(k,habit,patch){
   const known=dayKnown(k);
-  if(!known) patch={done:!!patch.done};
+  if(!known){if(!('done' in patch)) return false;patch={done:!!patch.done};}
+  placeMemo={};
   if(k===draft.date){
     Object.assign(draft[habit],patch);
     if(habit==='text'&&patch.done) fillDtScripture();
@@ -1651,7 +1674,7 @@ function setDay(k,habit,patch){
 /* ticking a chapter on Week also counts as today's Bible reading, and names what was read */
 function tickChapter(g,on){
   if(!bibleReady()) return;
-  setChapter(g,on);saveBible();noteReading(on?null:[g]);
+  markRead([g],on);noteReading(on?null:[g]);
   const t=todayKey(),day=eff()[t],b=day?day.bible:null;
   /* a plain list of chapters that were all ticked is one this made, or could have */
   let chs=b?refChapters(b.ref):[];
@@ -1720,7 +1743,7 @@ function nowStop(st){
 function buildScene(keys){
   const sc=$('wkScene');
   sc.querySelector('.wkart').replaceChildren(svg(SCENES.sunrise()));
-  const spots=keys.length<6?[0,1,2,3,5]:[0,1,2,3,4,5];
+  const spots=[0,1,2,3,5];
   sc.querySelectorAll('.sp-plant').forEach((p,i)=>p.classList.toggle('off',!spots.includes(i)));
   sc.querySelector('.wkstops').replaceChildren(...keys.map((k,i)=>{
     const at=SCENES.STOPS[spots[i]];
@@ -1748,6 +1771,12 @@ function paintScene(st,keys){
     const pl=sc.querySelector('.sp-plant[data-plant="'+b.dataset.spot+'"]');
     if(pl) pl.dataset.stage=done?2:p>0?1:0;
   });
+  const fly=sc.querySelector('#wkFam'),had=!!st.w.family;
+  fly.hidden=!famShown(st.k);
+  if(!fly.firstChild) fly.append(el('span',{class:'wkfly'},svg(SCENES.butterfly())),el('span',{class:'wkname'}));
+  fly.classList.toggle('gold',had);
+  fly.setAttribute('aria-pressed',String(S.stop==='fam'));fly.setAttribute('aria-label','Bonus: Family Worship'+(had?', we had it':''));
+  fly.querySelector('.wkname').textContent=had?'✓ Bonus':'Bonus';
   sc.querySelector('#wkLook').setAttribute('aria-pressed',String(S.stop==='look'));
 }
 function renderWeek(){
@@ -1779,7 +1808,7 @@ function renderPath(force){
   }
   if(WK.id!==S.weekSel) return;
   const st=weekState(S.weekSel),keys=stopKeys(),cur=mondayOf(todayKey());
-  if(S.stop&&S.stop!=='look'&&!keys.includes(S.stop)) S.stop=null;
+  if(S.stop&&S.stop!=='look'&&!keys.includes(S.stop)&&!(S.stop==='fam'&&famShown(st.k))) S.stop=null;
   if(!S.stop) S.stop=nowStop(st)||(st.k<=cur&&keys.every(k=>st.p[k]>=1)?'look':keys.find(k=>st.p[k]<1))||'look';
   paintScene(st,keys);
   const n=WEEK_FLAT.filter(f=>!PATH_FIELDS.some(x=>x.prop===f.prop)&&f.type!=='check'&&f.type!=='select'&&nz(st.w[f.prop])).length;
@@ -1787,10 +1816,12 @@ function renderPath(force){
   const panel=$('wkPanel'),gems=weekGems(st.k);
   const sig=JSON.stringify([S.stop,st.k,todayKey(),st.p,st.tx,st.good,st.read.n,st.read.text,st.read.rows,st.read.typed,(st.read.chs||[]).map(isRead),S.bible.path,S.bible.topic,
     ['mwPrep','mwReady','mwAttend','mwOff','wtPrep','weReady','weAttend','weOff','mwHasPart','mwPartType','talkTitle'].map(p=>st.w[p]),
-    weekDays(st.k).map(d=>{const x=eff()[d];return !!(x&&x.text.done)+'/'+!!(x&&x.bible.done);}),!!dtFor(todayKey()),DT.ready,S.lookQ,S.noteOpen,Object.values(NOTE_OF).map(p=>!!nz(st.w[p])),S.gemAt,gems.map(g=>g.text),S.garden.day_mw,S.garden.day_we,S.garden.day_fam,S.garden.day_min,FAM_ON(),sharedReading(st.k)]);
+    weekDays(st.k).map(d=>{const x=eff()[d];return !!(x&&x.text.done)+'/'+!!(x&&x.bible.done);}),!!dtFor(todayKey()),DT.ready,S.lookQ,S.noteOpen,Object.values(NOTE_OF).map(p=>!!nz(st.w[p])),S.gemAt,gems.map(g=>g.text),S.garden.day_mw,S.garden.day_we,S.garden.day_min,FAM_ON(),sharedReading(st.k),S.stop==='read'?readSig(st):0]);
   const refresh=()=>{
     panel.querySelectorAll('[data-note]').forEach(w=>{const f=PATH_FIELDS.find(x=>x.prop===w.dataset.note);paintControl(f,'wkp',st.w[f.prop],false,st.w);});
     const plan=panel.querySelector('#planFold');
+    const th=panel.querySelector('[data-thought]');
+    if(th&&!S.thought) setBox(th,String(((eff()[th.dataset.thought]||{}).bible||{}).thought||''));
     if(plan) ['myReading','wbReading'].forEach(id=>{const i=$(id),v=String(st.w[id==='wbReading'?'reading':id]||'');if(i) setBox(i,v);});
   };
   const a=document.activeElement,typing=!!a&&panel.contains(a)&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)&&a.type!=='checkbox';
@@ -1811,6 +1842,7 @@ const AFTER=(st,key)=>{
 function kicker(st){
   const k=S.stop,cur=mondayOf(todayKey());
   if(k==='look') return 'Look back';
+  if(k==='fam') return st.w.family?'Bonus · done':'Bonus';
   if(st.p[k]>=.999) return 'Done';
   if(st.k>cur) return 'Coming up';
   if(st.k<cur) return 'Still open';
@@ -1865,7 +1897,11 @@ function drawPanel(panel,st){
         k==='mw'?more('mw',w.mwHasPart?'My assignment'+(w.mwPartType?': '+w.mwPartType:''):'Add an assignment'):more('we',nz(w.talkTitle)?'Talk: '+cut(w.talkTitle,40):'Public talk notes'),
         el('button',{type:'button',class:'link wknote',onclick:flipWeek(k+'Off')},off?'There is a meeting after all':'No meeting this week')));
   }
-  if(k==='fam'){head('Family Worship');kids.push(tick('We had it','family','big'),noteBox('famTake','Something I want to remember'));}
+  if(k==='fam'){
+    head('Family Worship',w.family?'Your butterfly has turned gold and joined your garden.':'A bonus, whatever day you have it.');
+    kids.push(tick('We had it','family','big'),noteBox('famTake','Something I want to remember'));
+    if(w.family) kids.push(el('button',{type:'button',class:'link wknote',onclick:()=>{S.gsel={type:'fly',i:famWeeks().indexOf(st.k)};openGarden();}},'See it in my garden'));
+  }
   if(k==='min'){
     head('Ministry');
     kids.push(tick('I shared','ministry','big'),noteBox('minNote','Add a note'),
@@ -1898,45 +1934,279 @@ function textStop(st,kids,head){
 }
 /* how the reading is going, in one friendly line */
 function paceTip(st){
-  const r=st.read,left=r.of-r.n,cur=mondayOf(todayKey()),di=(new Date().getDay()+6)%7,days=7-di;
+  const r=st.read,left=r.of-r.n,cur=mondayOf(todayKey());
   if(r.done&&r.n>=r.of) return 'All read. Well done.';
   if(r.rec&&st.k===cur) return 'You already finished '+(r.kind==='topic'?'a topic':cut(r.rec,40))+' this week. '+left+' left of this one, no rush.';
   if(r.done) return 'This week is finished.';
   if(st.k>cur) return 'Ready for next week.';
   if(st.k<cur) return left+' left. You can still finish '+(left===1?'it':'them')+' here.';
-  const rate=Math.ceil(left/days),word=['','One','Two','Three','Four','Five','Six'][rate]||String(rate);
-  return left+' left and '+(days===1?'today':days+' days')+' to go. '+(days===1?'Every bit counts.':word+' a day gets you there'+(left<days?', with room to slow down.':'.'));
+  return left+' left.';
+}
+const say=g=>rangeLabel(g,g);
+const agoLabel=k=>{const n=Math.round((parseKey(todayKey())-parseKey(k))/86400000);return n<=0?'Today':n===1?'Yesterday':n<7?WEEKDAYS[(parseKey(k).getDay()+6)%7]:fmtShort(parseKey(k));};
+/* everything the reading stop shows that is not already in the panel's signature */
+function readSig(st){
+  const p=myPlace();
+  return [p.last,p.day,S.bible.stop,S.bible.start,S.bible.startAt,S.bible.reread,(st.read.chs||[]).map(g=>chRead(g,st.k)+dayRead(g)),S.startOpen,S.startPick,S.stopOpen,S.thoughtOpen,S.carried,
+    window.DSL.settings.carryNo,leftovers(nextWeekKey(st.k,-1)),pathText(nextWeekKey(st.k)),S.bibleSeen,S.weeksSeen,dayKnown(p.day),notesFrom(lastReading()).map(x=>x.text),!!nz(((eff()[p.day]||{}).bible||{}).thought)];
+}
+const weeksReady=()=>{if(S.weeksSeen) return true;setStatus('Still loading your entries. Try again in a moment.');return false;};
+/* changes a few boxes of any week without opening it; everything else in it is left alone */
+function setWeek(k,patch){
+  placeMemo={};
+  if(WK.id===k&&WK.draft){Object.assign(WK.draft,patch);WK.touch();WK.commit();WK.paint(false);return;}
+  const pend=pending.get('weeks/'+k),full=normWeek(clone((pend&&pend.payload)||WK.map[k]||null),k);
+  Object.assign(full,patch);full.updatedAt=Date.now();WK.map[k]=full;
+  enqueue('weeks',k,clone(full),Object.assign({start:k,updatedAt:full.updatedAt},patch));
+}
+/* planned for that week and not read yet; nothing once you have chosen a new place to start */
+function leftovers(k){
+  if(readPath()==='topics') return [];
+  if(readPath()==='whole'&&S.bible.startAt&&keyOf(new Date(S.bible.startAt))>=nextWeekKey(k)) return [];
+  return refList(pathText(k)).filter(g=>!chRead(g,k));
+}
+/* Takes a week's unread chapters along to the next one. Words in the plan that are not chapters stay. */
+function carryOver(from,to){
+  if(!weeksReady()||!bibleReady()) return;
+  const left=leftovers(from),w=weekDoc(to)||{};
+  if(!left.length) return;
+  if(readPath()==='workbook') setWeek(to,{carry:listLabel(refList(w.carry).concat(left))});
+  else{
+    const have=refList(w.myReading),other=parseRef(w.myReading||'').errs,sug=have.length?null:suggestReading(to,{lead:left});
+    const all=left.filter(g=>!have.includes(g)).concat(have),sorted=all.slice().sort((a,b)=>a-b);
+    setWeek(to,{myReading:[have.length?(other.length?seqLabel(all):seqLabel(sorted)):sug.text].concat(other).join('; ')});
+  }
+  S.carried=from;
+  renderToday();renderPath();
+}
+/* Starting somewhere else plans this week from there. What you already read this week stays in it. */
+function startHere(pick,wk){
+  if(!weeksReady()||!bibleReady()) return;
+  const now=Date.now(),w=weekDoc(wk)||{},keep=refList(w.myReading).filter(g=>chRead(g,wk)&&!(pick.again&&g>=pick.g)),other=parseRef(w.myReading||'').errs;
+  const patch={start:pick.g,startAt:now,reread:!!pick.again,path:'whole'};
+  if(S.bible.stop&&S.bible.stop.g!==pick.g){S.bible.stop=null;patch.stop={g:-1,v:0,at:now};}
+  Object.assign(S.bible,{start:pick.g,startAt:now,reread:!!pick.again,path:'whole'});
+  saveBible(patch);
+  const sug=suggestReading(wk,{from:pick.g});
+  setWeek(wk,{myReading:[seqLabel(keep.concat(sug?sug.chs.filter(g=>!keep.includes(g)):[]))].filter(Boolean).concat(other).join('; ')});
+  S.startOpen=false;S.startPick=null;
+  renderToday();renderPath(true);
+}
+function startOptions(){
+  const here=myPlace(),from=S.bible.start!=null&&S.bible.startAt>here.ts?S.bible.start:here.last+1,next=ahead(from>=TOTAL_CH?0:from)[0],mt=CH_START[NT_START],o=[];
+  const old=here.day&&Date.now()-here.ts>12*86400000?', on '+fmtShort(parseKey(here.day)):'';
+  if(S.bible.stop) o.push({id:'on',g:S.bible.stop.g,name:'Continue where I left off',why:'Suggested: you stopped at '+say(S.bible.stop.g)+':'+S.bible.stop.v+'.'});
+  else if(here.last>=0&&next!=null) o.push({id:'on',g:next,name:'Continue where I left off',why:'Suggested: you stopped after '+say(here.last)+old+', so next is '+say(next)+'.'});
+  o.push({id:'gen',g:0,name:'Genesis 1',why:(o.length?'':'Suggested: ')+(isRead(0)?(o.length?'Read':'read')+' it again from the very beginning.':(o.length?'Read':'read')+' from the very beginning.')},
+    {id:'mat',g:mt,name:'Matthew 1',why:isRead(mt)?'Read again about Jesus’ life and ministry.':'Begin with Jesus’ life and ministry.'},{id:'own',name:'Choose my own',why:'Pick any book and chapter.'});
+  return o;
+}
+function startView(wk,kids,first){
+  const opts=startOptions(),pick=S.startPick||(S.startPick={id:opts[0].id,bi:0,ch:1,again:null}),o=opts.find(x=>x.id===pick.id)||opts[0];
+  const own=o.id==='own',g=own?gIndex(pick.bi,pick.ch):o.g,redraw=()=>renderPath(true);
+  /* a place already read is there to be read again; read chapters further on are skipped */
+  const readAhead=o.id!=='on'&&ahead(g,true).slice(0,TOTAL_CH-g).some(isRead),again=o.id==='on'?!!S.bible.reread:readAhead&&(pick.again==null?isRead(g):pick.again);
+  kids.push(el('p',{class:'wkkick',text:'Bible reading'}),el('h2',{class:'wktitle',text:'Where would you like to start?'}),
+    el('div',{class:'stlist',role:'group','aria-label':'Where to start'},opts.map(x=>el('button',{type:'button',class:'stopt','aria-pressed':String(x===o),onclick:()=>{pick.id=x.id;pick.again=null;redraw();}},el('b',{text:x.name}),el('span',{text:x.why})))));
+  if(own){
+    const sel=(id,label,list,val,set)=>{const i=el('select',{id:id},list.map(x=>el('option',{value:String(x[0]),text:x[1]})));i.value=String(val);i.addEventListener('change',()=>{set(Number(i.value));pick.again=null;redraw();const n=$(id);if(n) n.focus();});return labeled(label,i);};
+    kids.push(el('div',{class:'strow'},sel('st-book','Book',BOOKS.map((b,i)=>[i,b[0]]),pick.bi,v=>{pick.bi=v;pick.ch=1;}),sel('st-ch','Chapter',Array.from({length:BOOKS[pick.bi][1]},(_,i)=>[i+1,String(i+1)]),pick.ch,v=>{pick.ch=v;})));
+  }
+  if(readAhead){
+    const cb=el('input',{type:'checkbox',id:'st-skip'});cb.checked=!again;cb.addEventListener('change',()=>{pick.again=!cb.checked;redraw();const n=$('st-skip');if(n) n.focus();});
+    kids.push(el('div',{class:'checkrow'},cb,el('label',{for:'st-skip',text:'Skip chapters I have already read'})));
+  }
+  const keep=refList((weekDoc(wk)||{}).myReading).filter(x=>chRead(x,wk)&&!(again&&x>=g)),sug=suggestReading(wk,{from:g,again:again});
+  if(sug) kids.push(el('p',{class:'wkhint stnew'},wk>mondayOf(todayKey())?'That week becomes ':'This week becomes ',el('b',{text:seqLabel(keep.concat(sug.chs.filter(x=>!keep.includes(x))))}),'.'));
+  kids.push(el('button',{type:'button',class:'btn wkopen',onclick:()=>startHere({g:g,again:again},wk)},'Start here'),
+    first?null:el('button',{type:'button',class:'link wknote',onclick:()=>{S.startOpen=false;S.startPick=null;redraw();}},'Keep things as they are'),
+    el('p',{class:'hint',text:'Changing this never erases what you have already read.'}));
+}
+/* The rest of the week, one small tile a day. Nothing is ever late; what is left is simply shared out. */
+function dayTiles(chs,wk,text){
+  const t=todayKey(),books=new Set(chs.map(g=>gPos(g).bi)).size>1,days=planDays(wk,text).filter(d=>d.k>=t&&d.chs.length);
+  if(!days.length) return null;
+  return el('div',{class:'wktiles',role:'list','aria-label':'Day by day'},days.map(d=>el('div',{class:'wktile'+(d.k===t?' now':''),role:'listitem'},
+    el('span',{text:d.k===t?'Today':WEEKDAYS[(parseKey(d.k).getDay()+6)%7].slice(0,3)}),
+    el('b',{'aria-label':d.label},books?d.label:d.label.replace(/^.*? (?=\d+(-\d+)?(;|$))/,'').replace(/; .*? (?=\d+(-\d+)?(;|$))/g,', ')))));
 }
 function readStop(st,kids,head){
-  const r=st.read,cur=mondayOf(todayKey()),path=readPath();
+  const r=st.read,cur=mondayOf(todayKey()),path=readPath(),here=myPlace();
+  /* nothing is suggested, or changed, until the saved reading is here */
+  if(!S.bibleSeen||!S.weeksSeen){head('Bible reading','Loading your reading…');planFold(kids);return;}
+  /* the whole Bible: choose a place first, or when asked to */
+  const never=path==='whole'&&!S.bible.startAt&&r.kind==='days'&&!r.typed&&st.k===cur&&!hadPlans();
+  if(path==='whole'&&st.k>=cur&&(S.startOpen||never)){startView(st.k,kids,never);if(never) planFold(kids);return;}
+  const from=t=>t?el('p',{class:'wkfrom',text:t}):null;
   if(r.kind==='topic'){
     if(r.ti){
-      head(r.ti.t.label,r.of?paceTip(st):'Topic finished. Pick another one when you are ready.');
-      kids.push(el('div',{class:'todaych topiccard'},r.ti.t.days.map((d,i)=>topicRow(r.ti,i,'tp-',todayKey()))),
-        el('a',{class:'link wknote',href:'https://www.jw.org/en/search/?q='+encodeURIComponent(r.ti.t.q),target:'_blank',rel:'noopener'},'Read more on this topic at jw.org'));
+      const i=topicNext(r.ti),on=Object.keys(r.ti.on).sort((a,b)=>r.ti.on[a]<r.ti.on[b]?-1:r.ti.on[a]>r.ti.on[b]?1:a-b),lastOn=on[on.length-1];
+      head(i<0?'You finished this topic':(on.length?'Pick up at ':'Begin with ')+r.ti.t.days[i][0],i<0?'Pick another one when you are ready.':null);
+      kids.splice(1,0,from(r.ti.t.label+(lastOn!=null&&i>=0?' · you left off after '+r.ti.t.days[lastOn][0]:'')));
+      /* the readings left, one line each, shared out over the rest of the week */
+      const left=r.ti.t.days.map((d,n)=>n).filter(n=>!r.ti.done.has(n)),when={},di=dayIndex(),did=Object.values(r.ti.on).includes(todayKey())?1:0,D=7-di-did;
+      let rest=left.slice();
+      for(let d=0;d<D&&rest.length;d++){const n=Math.ceil(rest.length/(D-d));rest.slice(0,n).forEach(x=>{when[x]=d+did===0?'Today':WEEKDAYS[di+did+d];});rest=rest.slice(n);}
+      kids.push(el('div',{class:'todaych topiccard'},r.ti.t.days.map((d,n)=>topicRow(r.ti,n,'tp-',todayKey(),when[n]))));
+      kids.push(lastCard('week'));
+      kids.push(el('a',{class:'link wknote',href:'https://www.jw.org/en/search/?q='+encodeURIComponent(r.ti.t.q),target:'_blank',rel:'noopener'},'Read more on this topic at jw.org'));
     }else{
       head('Bible reading',st.k>cur?'You are reading by topic. Next week carries on from where you are.':"What's on your mind? Pick a topic. Each one is five days of short readings.");
       if(st.k<=cur) kids.push(topicGrid());
     }
   }else if(r.kind==='ch'){
-    head(r.text,paceTip(st));
-    const next=r.chs.find(g=>!isRead(g)),books=new Set(r.chs.map(g=>gPos(g).bi)).size>1;
-    kids.push(el('div',{class:'wkchs',role:'group','aria-label':'Chapters. Tap one when you have read it.'},r.chs.map(g=>{const p=gPos(g);
-      return el('button',{type:'button',class:'wkch'+(books?' named':''),'aria-pressed':String(isRead(g)),'aria-label':BOOKS[p.bi][0]+' '+p.ch,onclick:()=>tickChapter(g,!isRead(g))},
-        books?el('small',{text:BOOKS[p.bi][0].replace(/^(\d )?(\w{3}).*/,'$1$2')}):null,String(p.ch));})),
-      el('a',{class:'btn wkopen',href:chapterHref(next==null?r.chs[0]:next)},'Open '+rangeLabel(next==null?r.chs[0]:next,next==null?r.chs[0]:next)+' in JW Library'));
+    const open=r.chs.filter(g=>!chRead(g,st.k)),now=st.k===cur,stop=S.bible.stop&&open.includes(S.bible.stop.g)?S.bible.stop:null,next=stop?stop.g:open[0];
+    const books=new Set(r.chs.map(g=>gPos(g).bi)).size>1;
+    if(now&&open.length){
+      head(stop?'Pick up in '+say(next)+' at verse '+stop.v:(here.last<0&&open.length===r.chs.length?'Begin at ':'Pick up at ')+say(next),r.rec?paceTip(st):null);
+      kids.splice(1,0,from(stop?'You stopped partway through '+say(stop.g):here.last>=0?'You left off after '+say(here.last):path==='workbook'?'This week: '+r.text:'A fresh start'));
+    }else head(now?r.text+' is finished':r.text,now?'Well done. Enjoy thinking it over.':paceTip(st));
+    kids.push(el('div',{class:'wkchs',role:'group','aria-label':'Chapters. Tap one when you have read it.'},r.chs.map(g=>{const p=gPos(g),on=chRead(g,st.k);
+      return el('button',{type:'button',class:'wkch'+(books?' named':''),'aria-pressed':String(on),'aria-label':BOOKS[p.bi][0]+' '+p.ch,onclick:()=>tickChapter(g,!chRead(g,st.k))},
+        books?el('small',{text:BOOKS[p.bi][0].replace(/^(\d )?(\w{3}).*/,'$1$2')}):null,String(p.ch));})));
+    if(now&&open.length) kids.push(dayTiles(r.chs,st.k,r.text));
+    const at=next==null?r.chs[0]:next;
+    kids.push(el('a',{class:'btn wkopen',href:chapterHref(at,stop?stop.v:1)},'Open '+say(at)+' in JW Library'));
+    if(now) kids.push(lastCard('week'));
+    kids.push(carryCard(st,open));
+    const change=path==='whole'&&st.k>=cur?el('button',{type:'button',class:'link',onclick:openStart},'Change start'):null,mid=now&&open.length?stopForm(open,stop):null;
+    if(S.stopOpen&&mid) kids.push(mid,change?el('div',{class:'wklinks'},change):null);
+    else if(mid||change) kids.push(el('div',{class:'wklinks'},mid,change));
   }else{
-    const sug=path==='whole'&&st.k>=cur?suggestReading(st.k):null;
-    head('Bible reading',r.typed?'Write it like "Genesis 12-17" and each chapter gets its own button.':st.k<cur?'You read on '+r.n+(r.n===1?' day':' days')+' this week.':path==='workbook'?"Type this week's Meeting Workbook reading below.":'What would you like to read this week?');
-    if(sug&&!r.typed) kids.push(el('div',{class:'suggest'},el('p',{class:'cap',text:'Suggested'}),el('p',{class:'sugtext',text:sug.text}),
-      el('p',{class:'hint',text:sug.clean&&sug.next?'Stops at a natural break, so the week after starts fresh with '+sug.next+'.':'About '+Math.round(sug.pace)+' chapters, your usual pace.'}),
-      el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:()=>{if(!WK.draft) return;WK.draft.myReading=sug.text;WK.touch();WK.paint(false);renderToday();}},'Use this'))));
+    const lead=st.k===cur&&!r.typed?leftovers(nextWeekKey(cur,-1)):[],sug=path==='whole'&&st.k>=cur?suggestReading(st.k,{lead:lead}):null,other=lead.length&&sug?suggestReading(st.k,{from:freshAfter(lead)}):null;
+    const use=x=>()=>{if(!WK.draft||!weeksReady()) return;WK.draft.myReading=x.text;WK.touch();WK.paint(false);renderToday();};
+    head(sug&&!r.typed?'Pick up at '+say(sug.chs[0]):'Bible reading',r.typed?'Write it like "Genesis 12-17" and each chapter gets its own button.':st.k<cur?'You read on '+r.n+(r.n===1?' day':' days')+' this week.':path==='workbook'?"Type this week's Meeting Workbook reading below."
+      :path==='whole'&&!sug?'You have read every chapter of the Bible. Start again whenever you like.':null);
+    if(sug&&!r.typed){
+      if(here.last>=0) kids.splice(1,0,from('You left off after '+say(here.last)));
+      kids.push(el('div',{class:'suggest'},el('p',{class:'cap',text:st.k===cur?'For this week':'For that week'}),el('p',{class:'sugtext',text:sug.text}),
+        el('p',{class:'hint',text:(lead.length?'Brings along '+seqLabel(lead)+' from last week. ':'')+(sug.clean&&sug.next?'Stops at a natural break, so the week after starts fresh with '+sug.next+'.':'About '+Math.round(sug.pace)+' chapters a week, your usual pace.')}),
+        el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:use(sug)},'Use this'),other&&other.text!==sug.text?el('button',{type:'button',class:'btn ghost',onclick:use(other)},'Go on to '+other.text):null)));
+      if(st.k===cur) kids.push(lastCard('week'));
+      kids.push(el('button',{type:'button',class:'link wknote',onclick:openStart},'Change start'));
+    }else if(path==='whole'&&st.k>=cur&&!r.typed) kids.push(el('button',{type:'button',class:'btn ghost',onclick:openStart},'Choose where to start'));
     if(r.n&&st.k===cur) kids.push(el('p',{class:'wkhint',text:'You have read on '+r.n+(r.n===1?' day':' days')+' so far. Five days counts as a full week too.'}));
-    if(st.k>=cur&&(path==='workbook'||!sug)) S.planOpen=true;
+    if(st.k>=cur&&path==='workbook') S.planOpen=true;
   }
+  planFold(kids);
+}
+const freshAfter=lead=>{const g=Math.max(...lead)+1;return g>=TOTAL_CH?0:g;};
+function openStart(){S.startOpen=true;S.startPick=null;renderPath(true);const t=$('wkPanel').querySelector('.wktitle');if(t){t.tabIndex=-1;t.focus({preventScroll:true});}$('wkPanel').scrollIntoView({block:'nearest'});}
+function planFold(kids){
   const fold=el('details',{class:'wkplan',id:'planFold',open:!!S.planOpen},el('summary',{text:'My reading plan'}),el('div',{class:'foldbody'},planTools()));
   fold.addEventListener('toggle',()=>{S.planOpen=fold.open;});
   kids.push(fold);
+}
+/* At the end of a week, or after it, unread chapters can move along. Nothing moves by itself. */
+function carryCard(st,open){
+  const cur=mondayOf(todayKey()),next=nextWeekKey(st.k),prev=nextWeekKey(st.k,-1),quiet=window.DSL.settings.carryNo;
+  const card=(text,btns)=>el('div',{class:'wkcarry'},el('p',{text:text}),el('div',{class:'wklinks'},btns)),link=(t,f)=>el('button',{type:'button',class:'link',onclick:f},t);
+  const went=(k,to)=>refList(pathText(to)).length>0&&leftovers(k).every(g=>refList(pathText(to)).includes(g));
+  if(open.length&&((st.k===cur&&dayIndex()===6)||(st.k===nextWeekKey(cur,-1)))){
+    const to=next,name=st.k===cur?'next week':'this week';
+    if(went(st.k,to)) return card(seqLabel(open)+(open.length===1?' is':' are')+' in '+name+'’s reading now.',[link('Open '+name,()=>openStop('read',to))]);
+    return card('Want to take '+seqLabel(open)+' with you to '+name+'?',[link('Carry over',()=>carryOver(st.k,to))]);
+  }
+  /* this week was planned ahead, and something from last week is still unread */
+  if(st.k===cur&&quiet!==cur){
+    const left=leftovers(prev).filter(g=>!refList(pathText(cur)).includes(g));
+    if(left.length) return card('Want to add '+seqLabel(left)+' from last week?',[link('Add to this week',()=>carryOver(prev,cur)),link('No thanks',()=>{window.DSL.saveSettings({carryNo:cur});renderPath(true);})]);
+  }
+  return null;
+}
+/* "Stopped mid-chapter?": an optional verse, cleared when that chapter is marked read */
+function stopForm(open,stop){
+  const close=()=>{S.stopOpen=false;renderPath(true);};
+  if(!S.stopOpen) return el('button',{type:'button',class:'link',onclick:()=>{S.stopOpen=true;renderPath(true);const v=$('sm-v');if(v) v.focus();}},stop?'Change or clear the verse':'+ Stopped mid-chapter?');
+  const sel=el('select',{id:'sm-ch'},open.map(g=>el('option',{value:String(g),text:say(g)}))),v=el('input',{type:'text',id:'sm-v',inputmode:'numeric',autocomplete:'off',placeholder:'12'}),msg=el('p',{class:'hint',role:'status'});
+  sel.value=String(stop?stop.g:open[0]);v.value=stop?String(stop.v):'';
+  const save=()=>{
+    const n=Number(v.value.trim());
+    if(!Number.isInteger(n)||n<1||n>176){msg.textContent='Type just the verse number, like 12.';v.focus();return;}
+    if(!bibleReady()) return;
+    S.bible.stop={g:Number(sel.value),v:n,at:Date.now()};saveBible({stop:clone(S.bible.stop)});close();
+  };
+  v.addEventListener('keydown',e=>{if(e.key==='Enter') save();});
+  return el('div',{class:'wkcarry'},el('div',{class:'strow'},labeled('Chapter',sel),labeled('Verse',v)),msg,el('div',{class:'actions'},el('button',{type:'button',class:'btn',onclick:save},'Save my place'),
+    stop?el('button',{type:'button',class:'btn ghost',onclick:()=>{if(!bibleReady()) return;S.bible.stop=null;saveBible({stop:{g:-1,v:0,at:Date.now()}});close();}},'Clear'):el('button',{type:'button',class:'btn ghost',onclick:close},'Cancel')));
+}
+
+/* ---------- last time ---------- */
+/* the reading done most recently on this path: {day, label, chs} */
+function lastReading(){
+  if(readPath()==='topics'){
+    const ti=topicInfo(),on=ti?Object.keys(ti.on):[];
+    if(!on.length) return null;
+    const day=on.map(i=>ti.on[i]).sort().pop();
+    return {day:day,label:on.filter(i=>ti.on[i]===day).map(i=>ti.t.days[i][0]).join('; '),chs:[]};
+  }
+  const p=myPlace();
+  return p.last<0?null:{day:p.day,label:seqLabel(p.chs),chs:p.chs};
+}
+/* what you wrote about it: that day's notes, else the newest day that names the last chapter */
+function notesFrom(r){
+  if(!r) return [];
+  const m=eff(),last=r.chs[r.chs.length-1],out=[];
+  const from=k=>{const b=m[k]&&m[k].bible;if(!b) return;
+    [['gems','My gem'],['keepLine','A line I kept'],['line','In one sentence'],['note','My note'],['summary','What happened'],['principle','The principle'],['people','Who I can learn from'],['apply','Something I’ll do'],['reasons','The reasons'],['fulfil','How it is fulfilled'],['verseWhy','A verse to remember']]
+      .forEach(x=>{if(nz(b[x[0]])) out.push({cap:x[1],text:nz(b[x[0]]),src:{coll:'days',id:k,habit:'bible'}});});};
+  if(r.day) from(r.day);
+  if(!out.length&&last!=null){const k=Object.keys(m).filter(k=>k!==r.day&&m[k].bible&&refList(m[k].bible.ref).includes(last)).sort().reverse().find(k=>{from(k);return out.length;});}
+  return out;
+}
+const recapOf=g=>{const p=gPos(g),R=(window.BIBLE_RECAPS||{})[BOOKS[p.bi][0]];return (R&&R.chapters[p.ch-1])||'';};
+/* A short recap, ready to read without a tap, with what you wrote and room for another thought.
+   where is 'week' or 'today', so the two places can keep their own box. */
+function lastCard(where){
+  const r=lastReading();
+  if(!r) return null;
+  const notes=notesFrom(r),shown=r.chs.slice(-3),recaps=shown.map(g=>[g,recapOf(g)]).filter(x=>x[1]),day=r.day&&eff()[r.day],thought=day?nz(day.bible.thought):'';
+  const kids=[el('p',{class:'wkkick'},'Last time: '+r.label,r.day?el('span',{class:'ltday',text:agoLabel(r.day)}):null)];
+  recaps.forEach(x=>kids.push(el('p',{class:'ltrecap'},shown.length>1?el('b',{text:say(x[0])+'. '}):null,x[1])));
+  /* with a recap, one gem is enough; without one, your own notes are the recap */
+  notes.slice(0,recaps.length?1:3).forEach(n=>kids.push(el('p',{class:'ltnote'},el('button',{type:'button',class:'link',onclick:()=>openTarget(n.src)},n.cap),el('span',{text:gemText(n.text)}))));
+  if(!recaps.length&&!notes.length&&!thought) kids.push(el('p',{class:'hint',text:'No notes from that reading yet. What do you remember about it?'}));
+  const id='lt-'+where,open=S.thoughtOpen===r.day&&!!r.day;
+  if(r.day&&dayKnown(r.day)){
+    if(open||thought){
+      const t=el('textarea',{id:id,rows:2,placeholder:'My thoughts on this reading','data-thought':r.day});
+      t.value=S.thought&&S.thought.k===r.day?S.thought.text:thought;
+      t.addEventListener('input',()=>{clearTimeout(S.thought&&S.thought.timer);S.thought={k:r.day,text:t.value,timer:setTimeout(commitThought,700)};setStatus('Saving...');autoGrow(t);});
+      t.addEventListener('blur',commitThought);
+      kids.push(el('div',{class:'field'},el('label',{for:id,text:'My thoughts'}),t));
+    }else kids.push(el('button',{type:'button',class:'link wknote',onclick:()=>{S.thoughtOpen=r.day;if(where==='week') renderPath(true);else renderLastTime(true);const t=$(id);if(t) t.focus();}},'+ Add a thought'));
+  }
+  const g=r.chs[r.chs.length-1];
+  if(g!=null){
+    const p=gPos(g),whole=(S.bible.read[String(p.bi)]||[]).length===BOOKS[p.bi][1];
+    if(whole&&p.ch===BOOKS[p.bi][1]) kids.push(el('p',{class:'ltdone',text:'That was the end of '+BOOKS[p.bi][0]+'. You have read the whole book.'}));
+    /* the thread of the story, for when it has been a while */
+    const s0=sectionStartCh(p.bi,p.ch),story=[];
+    for(let c=s0;c<=p.ch;c++){const x=gIndex(p.bi,c);if(isRead(x)&&recapOf(x)) story.push(x);}
+    if(story.length>recaps.length) kids.push(el('details',{class:'dtfull ltstory'},el('summary',{text:'The story so far, from '+BOOKS[p.bi][0]+' '+s0}),
+      story.map(x=>el('p',{class:'ltrecap'},el('b',{text:say(x)+'. '}),recapOf(x))),
+      el('p',{class:'hint'},'Written for this app, checked against: ',window.BIBLE_RECAPS[BOOKS[p.bi][0]].sources.map((x,i)=>[i?' · ':'',el('a',{href:x[1],target:'_blank',rel:'noopener noreferrer',text:x[0]})]).flat())));
+  }
+  return el('section',{class:'wkgem ltcard','aria-label':'Last time'},kids);
+}
+function commitThought(){
+  const t=S.thought;
+  if(!t) return;
+  clearTimeout(t.timer);S.thought=null;
+  if(((eff()[t.k]||{}).bible||{}).thought===t.text){updateSyncStatus();return;}
+  if(!setDay(t.k,'bible',{thought:t.text})) S.thought=t;
+}
+/* on Today the card shows until today's reading is done */
+function renderLastTime(force){
+  const box=$('lastTime');
+  if(!box) return;
+  const t=todayKey(),r=lastReading(),show=!!r&&draft.date===t&&(r.day<t||S.thought&&S.thought.k===r.day)&&!(draft.bible.done&&r.day===t);
+  const sig=show?JSON.stringify([r,notesFrom(r).map(x=>x.text),!!nz(((eff()[r.day]||{}).bible||{}).thought),S.thoughtOpen,dayKnown(r.day),t]):'';
+  const i=box.querySelector('textarea');
+  if(box.dataset.sig===sig&&!force){if(i&&!S.thought) setBox(i,String(((eff()[r.day]||{}).bible||{}).thought||''));return;}
+  if(i&&i===document.activeElement&&!force) return;
+  box.dataset.sig=sig;
+  fill(box,show?lastCard('today'):null);
 }
 function lookStop(st,kids,head){
   const open=LOOK.findIndex(p=>!nz(WK.draft[p]));
@@ -1958,6 +2228,7 @@ function weekGems(k,m){
     add(x.bible.gems,WEEKDAYS[i]+(nz(x.bible.ref)?', '+nz(x.bible.ref):', Bible reading'),{coll:'days',id:d,habit:'bible'});
     add(x.text.line||x.text.principle||x.text.note,WEEKDAYS[i]+', daily text',{coll:'days',id:d,habit:'text'});
     add(x.bible.line||x.bible.note,WEEKDAYS[i]+(nz(x.bible.ref)?', '+nz(x.bible.ref):', Bible reading'),{coll:'days',id:d,habit:'bible'});
+    add(x.bible.thought,WEEKDAYS[i]+(nz(x.bible.ref)?', '+nz(x.bible.ref):', Bible reading'),{coll:'days',id:d,habit:'bible'});
     add(x.study.note,WEEKDAYS[i]+', personal study',{coll:'days',id:d,habit:'study'});});
   [['mwGem','Midweek meeting'],['mwNote','Midweek meeting'],['lacNote','Midweek meeting'],['weNote','Weekend meeting'],['wtTake','Weekend meeting'],['famTake','Family Worship'],['jehovah','About Jehovah']].forEach(x=>add(w[x[0]],x[1],{coll:'weeks',id:k,prop:x[0]}));
   return out;
@@ -1965,7 +2236,7 @@ function weekGems(k,m){
 const gemText=t=>{const s=readableSnippet(t).trim();return s.length>260?s.slice(0,257).replace(/\s+\S*$/,'')+'…':s;};
 /* one cream card: a gem from the week, then what last week's look back asked you to carry on with */
 function weekCard(st){
-  const cur=mondayOf(todayKey()),list=weekGems(st.k).map(g=>({cap:'A gem from your week',text:g.text,where:g.where,src:g.src}));
+  const cur=mondayOf(todayKey()),list=weekGems(st.k).filter(g=>S.stop!=='read'||g.src.habit!=='bible').map(g=>({cap:'A gem from your week',text:g.text,where:g.where,src:g.src}));
   if(st.k===cur){
     const pk=nextWeekKey(st.k,-1),prev=weekDoc(pk)||{},src={coll:'weeks',id:pk};
     if(nz(prev.application)) list.push({cap:'Working on, from last week',text:prev.application,where:'Your look back',src:src,look:1});
@@ -1987,7 +2258,7 @@ const dayNumber=()=>Math.floor(parseKey(todayKey()).getTime()/86400000);
 /* ---------- choosing days ---------- */
 function daysPicker(){
   const box=el('div',{class:'wkpick'});
-  const draw=()=>fill(box,DAY_STOPS.filter(k=>k!=='fam'||FAM_ON()).map(k=>el('div',{class:'field'},el('p',{class:'boxlabel',text:STOP_TITLE[k]}),
+  const draw=()=>fill(box,DAY_STOPS.map(k=>el('div',{class:'field'},el('p',{class:'boxlabel',text:STOP_TITLE[k]}),
     el('div',{class:'daypills',role:'group','aria-label':STOP_TITLE[k]+' day'},[['','Any']].concat(WEEKDAYS.map((d,i)=>[i,d.slice(0,2)])).map(o=>
       el('button',{type:'button','aria-label':o[0]===''?'Any day':WEEKDAYS[o[0]],'aria-pressed':String((dayFor(k)==null?'':dayFor(k))===o[0]),
         onclick:()=>{saveGarden({['day_'+k]:o[0]});keepFocus(box,draw);renderPath();}},o[1]))))));
@@ -2007,7 +2278,7 @@ function openDays(){
    reading of those weeks. Nothing is ever taken away. What joins the garden over time points to
    scriptures about the Paradise Jehovah promises. */
 const FOUND=[
-  [1,'butterflies','Butterflies','The first guests, for your first week in flower.',''],
+  [1,'bees','Bees','The first guests, for your first week in flower.',''],
   [2,'lilies','Lilies of the field','Jesus used them to teach trust in Jehovah.','Matthew 6:28, 29'],
   [4,'birds','Birds','They came for your first tree.','Psalm 104:12'],
   [7,'vines','A vineyard','The prophet Isaiah wrote about planting vineyards and enjoying them.','Isaiah 65:21'],
@@ -2026,10 +2297,17 @@ function gardenTrees(good,m){
     let top=-1;
     weeks.forEach(k=>{const t=weekRead(k,m);findRefs(t).map(r=>r.bi).concat(refChapters(t).map(g=>gPos(g).bi)).forEach(b=>{n[b]=(n[b]||0)+1;if(top<0||n[b]>n[top]) top=b;});});
     const last=parseKey(weeks[3]),when=last.toLocaleDateString(undefined,{month:'long',year:'numeric'});
-    const gems=weeks.flatMap(k=>weekGems(k,m));
+    /* Family Worship notes stay with their own butterflies */
+    const gems=weeks.flatMap(k=>weekGems(k,m)).filter(g=>g.src.prop!=='famTake');
     out.push({n:i/4+1,weeks:weeks,book:top,name:(top<0?last.toLocaleDateString(undefined,{month:'long'}):BOOKS[top][0])+' tree',when:when,gems:gems,kind:SCENES.treeKind(top),fruit:Math.min(7,gems.length)});
   }
   return out;
+}
+/* every week you had Family Worship, oldest first; each one is a butterfly that stays */
+function famWeeks(){
+  if(!FAM_ON()) return [];
+  const cur=mondayOf(todayKey());
+  return Object.keys(WK.map).concat(WK.draft&&!WK.map[WK.draft.start]?[WK.draft.start]:[]).filter(k=>k<=cur&&(weekDoc(k)||{}).family).sort();
 }
 function renderGarden(){
   const box=$('gardenView');
@@ -2049,11 +2327,14 @@ function renderGarden(){
   const news=extras.filter(f=>f[0]>S.gardenSeen).pop(),newTree=trees.length>Math.floor(S.gardenSeen/4);
   if(allLoaded()&&good.length>(S.garden.seen||0)) saveGarden({seen:good.length});
   const G=S.gsel||(S.gsel={type:'grow'});
-  if(G.type==='tree'&&!trees[G.i]||G.type==='bed'&&!beds[G.i]) S.gsel={type:'grow'};
+  const flies=famWeeks();
+  if(G.type==='tree'&&!trees[G.i]||G.type==='bed'&&!beds[G.i]||G.type==='fly'&&!flies[G.i]) S.gsel={type:'grow'};
   const sel=S.gsel,shown=trees.slice(-12).reverse();
   const model={trees:shown.map(t=>({n:t.n,kind:t.kind,fruit:t.fruit,on:sel.type==='tree'&&trees[sel.i]===t,fresh:newTree&&t===trees[trees.length-1]})),
-    beds:beds.map((b,i)=>({grow:b.grow,hue:b.hue,on:sel.type==='bed'&&sel.i===i})),extras:extras.map(f=>f[1]),news:news?news[1]:'',woods:trees.length>12?8+(trees.length-12)*3:0,sapling:part+(inFlower?0:grow)*.9};
-  const sig=JSON.stringify([model,sel,S.fruit,good.length,bits,trees.map(t=>[t.name,t.gems.map(g=>g.text)])]);
+    beds:beds.map((b,i)=>({grow:b.grow,hue:b.hue,on:sel.type==='bed'&&sel.i===i})),extras:extras.map(f=>f[1]),news:news?news[1]:'',woods:trees.length>12?8+(trees.length-12)*3:0,sapling:part+(inFlower?0:grow)*.9,
+    flies:flies.map((k,i)=>({n:i,on:sel.type==='fly'&&sel.i===i,fresh:k===cur})).slice(-SCENES.FLIGHTS.length)};
+  if(sel.type==='fly'&&!model.flies.some(f=>f.on)) model.flies[0]={n:sel.i,on:true};
+  const sig=JSON.stringify([model,sel,S.fruit,good.length,bits,trees.map(t=>[t.name,t.gems.map(g=>g.text)]),sel.type==='fly'?[flies[sel.i],(weekDoc(flies[sel.i])||{}).famTake,(weekDoc(flies[sel.i])||{}).famTopic]:0]);
   if(box.dataset.sig===sig) return;
   box.dataset.sig=sig;
   const pick=x=>()=>{S.gsel=x;S.fruit=null;renderGarden();};
@@ -2067,7 +2348,7 @@ function renderGarden(){
         beds.map((b,i)=>{const at=SCENES.BEDS[i];return el('button',{type:'button',class:'gdspot bed','data-k':'bed'+i,style:pos(at[0],at[1]),'aria-pressed':String(sel.type==='bed'&&sel.i===i),
           'aria-label':'Flower bed '+(i+1)+(b.grow>=1?', in flower':b.now?', this week':', ready to plant'),onclick:pick({type:'bed',i:i})},el('span',{text:b.now?'This week':b.k?fmtShort(parseKey(b.k)):'Week '+(i+1)}));}))),
       el('div',{class:'wktop'},el('button',{type:'button',class:'wkpill',onclick:()=>{S.gsel=null;S.gardenSeen=null;setWeekMode('week');}},'← Week'),el('span',{class:'wkpill gdname','aria-hidden':'true',text:'My garden'}))),
-    el('div',{class:'wkside'},el('section',{class:'wkpanel',id:'gdPanel'},gardenPanel({sel:sel,good:good,trees:trees,beds:beds,part:part,now:now,inFlower:inFlower,news:news,newTree:newTree,extras:extras,pick:pick,m:m})))));
+    el('div',{class:'wkside'},el('section',{class:'wkpanel',id:'gdPanel'},gardenPanel({flies:flies,sel:sel,good:good,trees:trees,beds:beds,part:part,now:now,inFlower:inFlower,news:news,newTree:newTree,extras:extras,pick:pick,m:m})))));
 }
 function gardenPanel(g){
   const k=[],sel=g.sel,weeks=n=>n+(n===1?' week':' weeks');
@@ -2086,6 +2367,17 @@ function gardenPanel(g){
     else k.push(el('p',{class:'wkhint',text:'No notes from those weeks. When you write a gem, it grows here as fruit.'}));
     if(g.trees.length>1) k.push(el('div',{class:'wkstep'},el('button',{type:'button',class:'btn ghost',disabled:sel.i===0,onclick:g.pick({type:'tree',i:sel.i-1})},'Older'),
       el('span',{class:'wkhint',text:'Tree '+(sel.i+1)+' of '+g.trees.length}),el('button',{type:'button',class:'btn ghost',disabled:sel.i===g.trees.length-1,onclick:g.pick({type:'tree',i:sel.i+1})},'Newer')));
+    k.push(el('button',{type:'button',class:'link wknote',onclick:g.pick({type:'grow'})},'Back to what is growing'));
+    return k;
+  }
+  if(sel.type==='fly'){
+    const wk=g.flies[sel.i],w=weekDoc(wk)||{},note=nz(w.famTake)||nz(w.famTopic);
+    k.push(el('p',{class:'wkkick',text:'Your butterflies'}),el('h2',{class:'wktitle',text:fmtShort(parseKey(wk))+' – '+fmtShort(addDays(parseKey(wk),6))}),
+      el('p',{class:'wkhint',text:'You had Family Worship this week.'}));
+    if(note) k.push(el('section',{class:'wkgem'},el('p',{class:'wkkick',text:nz(w.famTake)?'You wanted to remember':'What you studied'}),el('p',{class:'wkgemtext',text:gemText(note)}),
+      el('div',{class:'wklinks'},el('button',{type:'button',class:'link',onclick:()=>openTarget({coll:'weeks',id:wk,prop:nz(w.famTake)?'famTake':'famTopic'})},'Open that week'))));
+    if(g.flies.length>1) k.push(el('div',{class:'wkstep'},el('button',{type:'button',class:'btn ghost',disabled:sel.i===0,onclick:g.pick({type:'fly',i:sel.i-1})},'Older'),
+      el('span',{class:'wkhint',text:(sel.i+1)+' of '+g.flies.length}),el('button',{type:'button',class:'btn ghost',disabled:sel.i===g.flies.length-1,onclick:g.pick({type:'fly',i:sel.i+1})},'Newer')));
     k.push(el('button',{type:'button',class:'link wknote',onclick:g.pick({type:'grow'})},'Back to what is growing'));
     return k;
   }
@@ -2109,9 +2401,11 @@ function gardenPanel(g){
       row(both===2,'Study for both meetings',both+' of 2',w.mwPrep||w.mwOff?'we':'mw'),row(g.now.tx>=5,'Daily text on 5 days',g.now.tx+' of 5','text')));
   }
   if(g.trees.length) k.push(el('button',{type:'button',class:'btn ghost',onclick:g.pick({type:'tree',i:g.trees.length-1})},'Visit my '+(g.trees.length===1?'tree':g.trees.length+' trees')));
+  if(g.flies.length) k.push(el('button',{type:'button',class:'btn ghost',onclick:g.pick({type:'fly',i:g.flies.length-1})},svg(FLY_ICON),'Visit my '+(g.flies.length===1?'butterfly':g.flies.length+' butterflies')));
   const nextF=FOUND[g.extras.length];
   k.push(el('details',{class:'wkplan'},el('summary',{text:'In my garden so far'}),el('div',{class:'foldbody'},
     el('p',{class:'hint',text:g.good.length?weeks(g.good.length)+' in flower'+(g.trees.length?' and '+g.trees.length+(g.trees.length===1?' tree':' trees'):'')+'. Nothing here ever withers.':'Seeds, good soil and a river. Finish a week and see what grows.'}),
+    g.flies.length?el('div',{class:'gdfound'},el('b',{text:g.flies.length+(g.flies.length===1?' golden butterfly':' golden butterflies')}),el('span',{text:'One for each week you had Family Worship.'})):null,
     g.extras.map(f=>el('div',{class:'gdfound'},el('b',{text:f[2]}),el('span',{text:f[3]}),f[4]?ref(f[4]):null)),
     nextF?el('p',{class:'hint',text:'Something new joins after '+weeks(nextF[0]-g.good.length)+' more.'}):null)));
   k.push(el('p',{class:'gdfoot'},'This pictures your study growing, not earning everlasting life, which is God’s gift. ',
@@ -2140,7 +2434,7 @@ function renderMonthGlance(){
     const meet=(att,prep,ready,off)=>off?'None':att?'✓':prep?(ready?'Ready':'Studied'):'–';
     const k=wk;
     rows.push(el('button',{type:'button',class:'mweek'+(wk===cur?' now':'')+(later?' later':''),onclick:()=>{S.weekMode='week';setTab('week');goWeek(k);}},
-      el('span',{class:'mtop'},el('b',{},good.has(wk)?el('span',{class:'mflower'},svg(FLOWER_ICON),el('span',{class:'sr',text:'In flower: '})):null,fmtShort(parseKey(wk))+' – '+fmtShort(addDays(parseKey(wk),6))+(wk===cur?' · this week':'')),
+      el('span',{class:'mtop'},el('b',{},good.has(wk)?el('span',{class:'mflower'},svg(FLOWER_ICON),el('span',{class:'sr',text:'In flower: '})):null,w.family&&FAM_ON()?el('span',{class:'mflower'},svg(FLY_ICON),el('span',{class:'sr',text:'Family Worship: '})):null,fmtShort(parseKey(wk))+' – '+fmtShort(addDays(parseKey(wk),6))+(wk===cur?' · this week':'')),
         el('span',{text:nz(w.myReading)?nz(w.myReading)+(later?' planned':''):(later?'Not planned yet':'')})),
       el('span',{class:'mchips'},
         chip(read>0,later?'–':read+'/7','Reading'),
@@ -2995,51 +3289,162 @@ function planPace(weekStart){
   }
   return ns.length?ns.reduce((a,b)=>a+b,0)/ns.length:6;
 }
-function planStart(weekStart){
-  for(let i=1;i<=6;i++){
-    const w=weekDoc(keyOf(addDays(parseKey(weekStart),-7*i)));
-    const chs=w&&w.myReading?refChapters(w.myReading):[];
-    if(chs.length) return Math.max(...chs)+1;
-  }
-  for(let g=0;g<TOTAL_CH;g++){
-    const p=gPos(g);
-    if((S.bible.read[String(p.bi)]||[]).indexOf(p.ch)<0) return g;
-  }
-  return 0;
+/* ---------- where you are, from what you marked as read ----------
+   read says which chapters are read; log says when each one was marked, one entry per chapter, so
+   ticks made on two devices are added together instead of replacing each other. */
+const refMemo=new Map();
+function refList(text){
+  const t=String(text||'');
+  if(!refMemo.has(t)){if(refMemo.size>4000) refMemo.clear();refMemo.set(t,Array.from(new Set(refChapters(t))));}
+  return refMemo.get(t);
 }
-function suggestReading(weekStart){
-  const g0=planStart(weekStart);
-  if(g0>=TOTAL_CH) return null;
-  const n=goalPace(weekStart)||planPace(weekStart);
-  const lo=Math.max(2,Math.round(n*0.6)),hi=Math.max(lo,Math.round(n*1.5));
+/* small answers that are asked for many times while one screen is drawn */
+let placeMemo={};
+function memo(key,make){
+  if(!(key in placeMemo)){placeMemo[key]=make();Promise.resolve().then(()=>{placeMemo={};});}
+  return placeMemo[key];
+}
+const noon=k=>parseKey(k).getTime()+43200000;
+/* older ticks have no date of their own; the day that names the chapter tells when */
+const refDates=()=>memo('dates',()=>{
+  const o={},m=eff();
+  Object.keys(m).forEach(k=>{const b=m[k].bible;if(b&&b.done&&nz(b.ref)) refList(b.ref).forEach(g=>{if(!o[g]||o[g]<k) o[g]=k;});});
+  return o;
+});
+/* when a chapter was last read, or 0 when nobody knows */
+function whenRead(g){
+  if(!isRead(g)) return 0;
+  const t=Math.max(S.bible.again[g]||0,S.bible.log[g]||0);
+  if(t>1) return t;
+  const k=refDates()[g];
+  return k?noon(k):0;
+}
+const dayRead=g=>{const t=whenRead(g);return t?keyOf(new Date(t)):'';};
+/* Starting again at a place already read: those chapters wait to be read again, and stay read. */
+const rereading=g=>S.bible.reread&&S.bible.start!=null&&g>=S.bible.start&&Math.max(S.bible.again[g]||0,S.bible.log[g]||0)<S.bible.startAt;
+function chRead(g,wk){return isRead(g)&&!(rereading(g)&&(!wk||nextWeekKey(wk)>keyOf(new Date(S.bible.startAt))));}
+/* Marks chapters read or unread and saves only those. k is the day they were read, today if left
+   out. Undoing a second reading brings back the first one; it never makes a chapter unread. */
+function markRead(gs,on,k){
+  const now=Date.now(),at=k&&k!==todayKey()?noon(k):now,patch={read:{},log:{},again:{}};
+  gs.forEach(g=>{
+    const p=gPos(g),i=String(p.bi),set=new Set(S.bible.read[i]||[]);
+    if(on){
+      if(!set.has(p.ch)){set.add(p.ch);patch.log[g]=at;}
+      else if(rereading(g)) patch.again[g]=Math.max(at,S.bible.startAt);
+      else if(!whenRead(g)) patch.log[g]=at;
+      else return;
+    }else if(S.bible.reread&&S.bible.again[g]&&S.bible.again[g]>=S.bible.startAt) patch.again[g]=0;
+    else if(set.has(p.ch)){set.delete(p.ch);patch.log[g]=-now;}
+    else return;
+    Object.assign(S.bible.log,patch.log);Object.assign(S.bible.again,patch.again);
+    if(set.has(p.ch)!==isRead(g)){
+      /* chapters from before dates were kept get an entry too, so a tick on another device cannot lose them */
+      (S.bible.read[i]||[]).forEach(c=>{const x=gIndex(p.bi,c);if(x!==g&&!S.bible.log[x]) S.bible.log[x]=patch.log[x]=1;});
+      patch.read[i]=Array.from(set).sort((a,b)=>a-b);
+      if(set.size) S.bible.read[i]=patch.read[i].slice(); else delete S.bible.read[i];
+    }
+  });
+  if(on&&S.bible.stop&&gs.includes(S.bible.stop.g)){S.bible.stop=null;patch.stop={g:-1,v:0,at:now};}
+  /* an empty part would wipe the saved one */
+  ['read','log','again'].forEach(x=>{if(!Object.keys(patch[x]).length) delete patch[x];});
+  if(Object.keys(patch).length) saveBible(patch);
+}
+/* every chapter that was ever in one of your own weekly plans */
+const plannedSet=()=>memo('planned',()=>{
+  const set=new Set();
+  Object.keys(WK.map).concat(WK.draft?[WK.draft.start]:[]).forEach(k=>{const w=weekDoc(k);if(w&&nz(w.myReading)) refList(w.myReading).forEach(g=>set.add(g));});
+  return set;
+});
+/* Where you left off: the chapter read most recently on this path. A chapter read for something
+   else, such as the Workbook, does not move your place in the whole Bible. */
+const myPlace=()=>memo('place',()=>{
+  const path=readPath(),cur=mondayOf(todayKey());
+  let mine=[];
+  for(let g=0;g<TOTAL_CH;g++) if(isRead(g)) mine.push(g);
+  if(path==='whole'){
+    const from=new Set(plannedSet());if(S.bible.start!=null) from.add(S.bible.start);
+    const run=new Set();
+    mine.forEach(g=>{if(from.has(g)||run.has(g-1)) run.add(g);});
+    if(run.size) mine=mine.filter(g=>run.has(g));
+  }else if(path==='workbook'){
+    const near=new Set([cur,nextWeekKey(cur,-1)].flatMap(k=>refList(pathText(k))));
+    mine=mine.filter(g=>near.has(g));
+  }
+  let last=-1,ts=0;
+  mine.forEach(g=>{const t=whenRead(g);if(last<0||t>=ts){last=g;ts=t;}});
+  const day=ts?keyOf(new Date(ts)):'',same=new Set(mine.filter(g=>day&&dayRead(g)===day));
+  while(same.has(last+1)) last++;
+  let first=last;
+  while(same.has(first-1)) first--;
+  return {last:last,ts:ts,day:day,chs:last<0?[]:Array.from({length:last-first+1},(_,i)=>first+i)};
+});
+/* what is still to read from a place, in order, then round again after Revelation */
+function ahead(from,again){
+  const out=[];
+  /* again: true reads everything from here again, false skips whatever was ever read */
+  for(let g=from;g<TOTAL_CH;g++) if(again||!(again===false?isRead(g):chRead(g))) out.push(g);
+  for(let g=0;g<from;g++) if(!isRead(g)) out.push(g);
+  return out;
+}
+/* "Genesis 48-50; Exodus 1" keeping the order it is given */
+function seqLabel(gs){
+  const out=[];
+  for(let i=0;i<gs.length;){let j=i;while(j+1<gs.length&&gs[j+1]===gs[j]+1) j++;out.push(rangeLabel(gs[i],gs[j]));i=j+1;}
+  return out.join('; ');
+}
+/* Chapters for one week: on from where you left off (or o.from, a place you are choosing), stopping
+   at a natural break near your usual pace. o.lead are chapters carried over, which come first. */
+function suggestReading(wk,o){
+  o=o||{};
+  const cur=mondayOf(todayKey()),skip=new Set(),lead=o.lead||[],here=myPlace();
+  let from=S.bible.start!=null&&S.bible.startAt>here.ts?S.bible.start:here.last+1;
+  if(o.from!=null) from=o.from;
+  else for(let k=cur;k<wk;k=nextWeekKey(k)){
+    const chs=refList((weekDoc(k)||{}).myReading);
+    chs.forEach(g=>skip.add(g));
+    if(chs.length) from=chs[chs.length-1]+1;
+  }
+  if(from>=TOTAL_CH) from=0;
+  const list=lead.concat(ahead(from,o.again).filter(g=>!skip.has(g)&&!lead.includes(g)));
+  if(!list.length) return null;
+  /* a plan made late in the week is only for the days that are left */
+  const pace=goalPace(wk)||planPace(wk),n=Math.max(1,wk===cur?pace*(7-dayIndex())/7:pace);
+  const lo=Math.max(1,lead.length,n<3?1:2,Math.round(n*.6)),hi=Math.max(lo,Math.round(n*1.5));
+  const gap=L=>L===list.length||list[L]!==list[L-1]+1||goodStart(list[L]);
   let best=null;
-  for(let L=lo;L<=hi&&g0+L<=TOTAL_CH;L++){
-    if(!goodStart(g0+L)) continue;
-    const crosses=gPos(g0+L-1).bi!==gPos(g0).bi;
-    const score=Math.abs(L-n)+(crosses?2:0);
+  for(let L=lo;L<=hi&&L<=list.length;L++){
+    if(!gap(L)) continue;
+    const score=Math.abs(L-n)+(gPos(list[L-1]).bi!==gPos(list[0]).bi?2:0);
     if(!best||score<best.score) best={L:L,score:score};
   }
-  const L=best?best.L:Math.min(Math.max(1,Math.round(n)),TOTAL_CH-g0);
-  const end=g0+L;
-  return {text:rangeLabel(g0,end-1),next:end<TOTAL_CH?rangeLabel(end,end):'',clean:!!best,pace:n};
+  const L=best?best.L:Math.min(Math.max(lo,Math.round(n)),list.length);
+  return {chs:list.slice(0,L),text:seqLabel(list.slice(0,L)),next:L<list.length?rangeLabel(list[L],list[L]):'',clean:!!best,pace:pace};
 }
-/* spreads the week's chapters over Monday to Sunday; days with no chapter are for catching up */
-function planDays(weekStart,text){
-  const chs=refChapters(text||'');
-  const base=Math.floor(chs.length/7),extra=chs.length%7;
-  const days=[];
-  let i=0;
-  for(let d=0;d<7;d++){
-    const n=base+(d<extra?1:0);
-    const part=chs.slice(i,i+n);i+=n;
-    days.push({k:keyOf(addDays(parseKey(weekStart),d)),chs:part,label:part.length?rangeLabel(part[0],part[part.length-1]):''});
+const dayIndex=()=>(new Date().getDay()+6)%7;
+/* The week's chapters day by day, as things stand on the day "as of". Days before it show what was
+   read then. What is left is spread evenly from that day on, so a missed day just thins out over
+   the rest of the week. The day itself keeps its share as its chapters are ticked. */
+function planDays(wk,text,asOf){
+  const t=todayKey(),end=keyOf(addDays(parseKey(wk),6)),chs=refList(text),days=weekDays(wk);
+  asOf=asOf||t;
+  if(asOf<wk) asOf=wk;
+  const share=days.map(()=>[]),ai=asOf>end?7:days.indexOf(asOf);
+  for(let i=0;i<Math.min(ai,7);i++) share[i]=chs.filter(g=>chRead(g,wk)&&dayRead(g)===days[i]);
+  if(ai<7){
+    const mine=chs.filter(g=>chRead(g,wk)&&dayRead(g)===asOf),open=chs.filter(g=>!chRead(g,wk)),later=asOf<t?chs.filter(g=>chRead(g,wk)&&dayRead(g)>asOf):[];
+    const quota=Math.ceil((mine.length+open.length+later.length)/(7-ai));
+    const now=new Set(mine.concat(open.slice(0,Math.max(0,quota-mine.length))));
+    share[ai]=chs.filter(g=>now.has(g));
+    let rest=open.filter(g=>!now.has(g));
+    for(let i=ai+1;i<7;i++){const n=Math.ceil(rest.length/(7-i));share[i]=rest.slice(0,n);rest=rest.slice(n);}
   }
-  return days;
+  return days.map((k,i)=>({k:k,chs:share[i],label:seqLabel(share[i])}));
 }
 function todayPlan(k){
   const wk=mondayOf(k),txt=pathText(wk);
   if(!txt) return null;
-  const day=planDays(wk,txt).find(d=>d.k===k);
+  const day=planDays(wk,txt,k<todayKey()?k:null).find(d=>d.k===k);
   return {week:txt,today:day?day.label:''};
 }
 function isRead(g){const p=gPos(g);return (S.bible.read[String(p.bi)]||[]).indexOf(p.ch)>=0;}
@@ -3062,17 +3467,8 @@ function planTools(){
     inp.addEventListener('input',()=>{if(WK.id!==wk){renderPath(true);return;}WK.draft.myReading=inp.value;WK.touch();renderPath();});
     kids.push(labeled('Reading for this week',inp));
   }
+  if(path==='workbook'&&nz(WK.draft.carry)) kids.push(el('p',{class:'hint'},'Carried over: ',el('b',{text:nz(WK.draft.carry)}),'. ',el('button',{type:'button',class:'link',onclick:()=>setWeek(wk,{carry:''})},'Take it out')));
   const txt=pathText(wk);
-  if(refChapters(txt).length){
-    const m=eff();
-    kids.push(el('div',{class:'planrows'},planDays(wk,txt).map(d=>{
-      const b=m[d.k]&&m[d.k].bible,did=!!(b&&b.done);
-      return el('button',{type:'button',class:'planrow'+(d.k===t?' now':'')+(did?' done':''),onclick:()=>openDay(d.k),disabled:d.k>t},
-        el('span',{class:'pday',text:fmtDay(parseKey(d.k))}),
-        el('span',{class:'pplan',text:d.label||'Catch up or review'}),
-        el('span',{class:'pdone'+(did?' on':'')},did?svg(ICON_CHECK):null,el('span',{text:b&&b.ref?b.ref:did?'Done':d.k===t?'Today':''})));
-    })));
-  }
   /* what comes after this week */
   const nk=keyOf(addDays(parseKey(wk),7)),nw=weekDoc(nk),planned=nw&&nz(nw.myReading);
   const up=planned?{text:planned}:suggestReading(nk);
@@ -3094,41 +3490,60 @@ function normBible(v){
     topic:TOPICS.some(t=>t.id===(v&&v.topic))?v.topic:'',
     topicStart:/^\d{4}-\d\d-\d\d$/.test(String(v&&v.topicStart||''))?v.topicStart:'',
     topicDone:normTopicDone(v&&v.topicDone),
-    memorial:!(v&&v.memorial===false)};
+    memorial:!(v&&v.memorial===false),
+    start:null,startAt:0,reread:!!(v&&v.reread),log:{},again:{},stop:null};
+  const place=g=>Number.isInteger(g)&&g>=0&&g<TOTAL_CH;
+  if(v&&place(v.start)&&Number(v.startAt)>0){o.start=v.start;o.startAt=Number(v.startAt);}
+  if(v&&v.stop&&place(v.stop.g)&&v.stop.v>=1&&v.stop.v<=176) o.stop={g:v.stop.g,v:Math.round(v.stop.v),at:Number(v.stop.at)||0};
+  ['log','again'].forEach(x=>{const m=(v&&v[x])||{};Object.keys(m).forEach(g=>{if(/^\d+$/.test(g)&&place(Number(g))&&isFinite(m[g])&&m[g]!==null&&m[g]!=='') o[x][g]=Number(m[g]);});});
   const r=(v&&v.read)||{};
   BOOKS.forEach((b,i)=>{
     const a=Array.isArray(r[String(i)])?r[String(i)]:[];
     const set=new Set(a.map(Number).filter(n=>n>=1&&n<=b[1]));
+    /* the dated entries have the last word, so a tick from another device is never lost */
+    for(let c=1;c<=b[1];c++){const t=o.log[CH_START[i]+c-1];if(t>0) set.add(c);else if(t<0) set.delete(c);}
     if(set.size) o.read[String(i)]=Array.from(set).sort((x,y)=>x-y);
   });
   return o;
 }
 function countRead(){return Object.values(S.bible.read).reduce((a,x)=>a+x.length,0);}
-function saveBible(){
-  S.bible.updatedAt=Date.now();
+/* patch is what changed; without it the whole record is replaced */
+function saveBible(patch){
+  const at=S.bible.updatedAt=Date.now();
+  placeMemo={};
   setStatus('Saving...');
-  enqueue('progress','bible',clone(S.bible));
+  enqueue('progress','bible',clone(S.bible),patch?Object.assign({},patch,{updatedAt:at}):null);
   try{if(window.SLG) window.SLG.progressChanged();}catch(e){}
 }
 function setBookRead(i,set){
   if(!bibleReady()) return;
-  const had=S.bible.read[String(i)]||[];
-  if(set.size) S.bible.read[String(i)]=Array.from(set).sort((a,b)=>a-b);
-  else delete S.bible.read[String(i)];
-  saveBible();
-  noteReading(had.some(c=>!set.has(c))?had.filter(c=>!set.has(c)).map(c=>gIndex(i,c)):null);
+  const had=S.bible.read[String(i)]||[],all=Array.from({length:BOOKS[i][1]},(_,c)=>c+1);
+  const gone=had.filter(c=>!set.has(c)).map(c=>gIndex(i,c)),add=all.filter(c=>set.has(c)&&!had.includes(c)).map(c=>gIndex(i,c));
+  if(add.length>1){
+    /* a whole book marked at once was read some other time, so it has no date */
+    const patch={read:{[i]:Array.from(set).sort((a,b)=>a-b)},log:{}};
+    add.forEach(g=>{patch.log[g]=1;});
+    S.bible.read[String(i)]=patch.read[i].slice();Object.assign(S.bible.log,patch.log);
+    if(S.bible.stop&&add.includes(S.bible.stop.g)){S.bible.stop=null;patch.stop={g:-1,v:0,at:Date.now()};}
+    saveBible(patch);
+  }else if(add.length) markRead(add,true);
+  if(gone.length) unread(gone);
+  noteReading(gone.length?gone:null);
   renderBible();
+}
+/* taking a chapter off the read-through itself, whatever pass it was read in */
+function unread(gs){
+  const now=Date.now(),patch={read:{},log:{},again:{}};
+  gs.forEach(g=>{const p=gPos(g),i=String(p.bi),left=(S.bible.read[i]||[]).filter(c=>c!==p.ch);
+    patch.read[i]=left;patch.log[g]=S.bible.log[g]=-now;patch.again[g]=S.bible.again[g]=0;
+    if(left.length) S.bible.read[i]=left.slice(); else delete S.bible.read[i];});
+  saveBible(patch);
 }
 /* false until the saved read-through has arrived, so an early tap can never replace it with a blank one */
 function bibleReady(){
   if(S.bibleSeen) return true;
   setStatus('Still loading your entries. Try again in a moment.');
   return false;
-}
-function setChapter(g,on){
-  const p=gPos(g),set=new Set(S.bible.read[String(p.bi)]||[]);
-  if(on) set.add(p.ch); else set.delete(p.ch);
-  if(set.size) S.bible.read[String(p.bi)]=Array.from(set).sort((a,b)=>a-b); else delete S.bible.read[String(p.bi)];
 }
 function toggleCh(i,ch){
   const cur=new Set(S.bible.read[String(i)]||[]);
@@ -3138,15 +3553,14 @@ function toggleCh(i,ch){
 function newRound(){
   if(!bibleReady()) return;
   S.bible.rounds=(S.bible.rounds||0)+1;
-  S.bible.read={};
+  Object.assign(S.bible,{read:{},log:{},again:{},start:null,startAt:0,reread:false,stop:null});
   saveBible();
   renderBible();
 }
 /* ---------- read-through: where you are and when you'll finish ---------- */
 const WEEK_MS=7*86400000;
-/* reading goes in order, so "where you are" is the furthest chapter marked read */
-function furthestRead(){for(let g=TOTAL_CH-1;g>=0;g--) if(isRead(g)) return g;return -1;}
-function firstUnread(){for(let g=furthestRead()+1;g<TOTAL_CH;g++) if(!isRead(g)) return g;return TOTAL_CH;}
+/* the next chapter on from where you left off */
+function firstUnread(){const s=S.bible.start!=null&&S.bible.startAt>myPlace().ts?S.bible.start:myPlace().last+1,a=ahead(s>=TOTAL_CH?0:s);return a.length?a[0]:TOTAL_CH;}
 /* chapters a week needed to finish by the goal date, or 0 when there is no goal */
 function goalPace(fromWeek){
   const goal=S.bible.goal;
@@ -3170,7 +3584,7 @@ function renderFinish(box){
   const pace=planPace(mondayOf(todayKey())),guess=!hadPlans();
   const when=finishDate(pace);
   const monthYear=d=>d.toLocaleDateString(undefined,{month:'long',year:'numeric'});
-  const where=total===0?'Start with Genesis 1.':nxt>=TOTAL_CH?'You have read every chapter.':(furthestRead()>=0?'You\'re in '+rangeLabel(furthestRead(),furthestRead())+'. ':'')+'Next up: '+rangeLabel(nxt,nxt)+'.';
+  const where=total===0?'Start with Genesis 1.':nxt>=TOTAL_CH?'You have read every chapter.':(myPlace().last>=0?'You left off after '+rangeLabel(myPlace().last,myPlace().last)+'. ':'')+'Next up: '+rangeLabel(nxt,nxt)+'.';
   box.append(el('section',{class:'rtcard'},
     el('p',{class:'cap',text:'Reading the whole Bible'}),
     el('p',{class:'rtbig'},String(total)+' ',el('small',{text:'of '+TOTAL_CH.toLocaleString()+' chapters'})),
@@ -3180,7 +3594,7 @@ function renderFinish(box){
     const y=new Date().getFullYear();
     const sel=el('select',{id:'rtgoal'},[['','No goal']].concat([0,1,2,3,4].map(i=>[(y+i)+'-12-31','End of '+(y+i)])).map(o=>el('option',{value:o[0],text:o[1]})));
     sel.value=S.bible.goal||'';
-    sel.addEventListener('change',()=>{S.bible.goal=sel.value;saveBible();renderBible();});
+    sel.addEventListener('change',()=>{S.bible.goal=sel.value;saveBible({goal:sel.value});renderBible();});
     const need=goalPace();
     box.append(el('section',{class:'rtcard key'},
       el('p',{class:'cap',text:'When you\'ll finish'}),
@@ -3244,10 +3658,13 @@ function onProgress(snap){
   const first=!S.bibleSeen;
   S.bibleSeen=S.mode==='local'||!snap.metadata.fromCache||snap.docs.some(x=>x.id==='bible')||S.bibleSeen;
   const d=snap.docs.find(x=>x.id==='bible');
-  const queued=window.DSL.outbox().find(x=>x.coll==='progress'&&x.id==='bible');
-  if(queued&&queued.data)S.bible=normBible(queued.data);
-  else if(d&&!pending.has('progress/bible')&&!writing) S.bible=normBible(d.data());
-  const pathKey=[S.bible.path,S.bible.topic,JSON.stringify(S.bible.topicDone||{}),S.bible.memorial].join('|');
+  /* what is saved, plus what this device has not sent yet */
+  let v=d?d.data():null;
+  window.DSL.outbox().filter(x=>x.coll==='progress'&&x.id==='bible'&&x.data).forEach(x=>{v=x.merge&&v?window.DSL.mergeParts(v,x.data):x.data;});
+  const p=pending.get('progress/bible');
+  if(p&&p.payload) v=p.write&&v?window.DSL.mergeParts(v,p.write):p.payload;
+  if(v){S.bible=normBible(v);placeMemo={};}
+  const pathKey=[S.bible.path,S.bible.topic,JSON.stringify(S.bible.topicDone||{}),S.bible.memorial,JSON.stringify([S.bible.start,S.bible.startAt,S.bible.stop])].join('|');
   if(pathKey!==S.pathKey||(first&&S.bibleSeen)){S.pathKey=pathKey;if(WK.draft) WK.paint(false);paintHabits();renderToday();}
   if(S.tab==='library'&&S.lib==='bible') renderBible();
   if(S.tab==='review'&&S.rev==='overview') renderOverview();
@@ -3308,15 +3725,10 @@ function rangeText(chs){
   return parts.join(', ');
 }
 /* checking off Bible reading also counts those chapters in the read-through and the week's plan */
-function markReadQuiet(text){
-  const r=parseRef(text);
-  if(!r.out.length||!bibleReady()) return;
-  r.out.forEach(o=>{
-    const set=new Set(S.bible.read[String(o.bi)]||[]);
-    o.chapters.forEach(c=>set.add(c));
-    S.bible.read[String(o.bi)]=Array.from(set).sort((a,b)=>a-b);
-  });
-  saveBible();
+function markReadQuiet(text,k){
+  const chs=refList(text);
+  if(!chs.length||!bibleReady()) return;
+  markRead(chs,true,k||draft.date);
   noteReading();
 }
 function markChapters(){
@@ -3324,12 +3736,9 @@ function markChapters(){
   const r=parseRef(draft.bible.ref);
   msg.hidden=false;
   if(!r.out.length){msg.textContent='Could not read that reading. Try a format like Genesis 1-5.';return;}
-  r.out.forEach(o=>{
-    const set=new Set(S.bible.read[String(o.bi)]||[]);
-    o.chapters.forEach(c=>set.add(c));
-    S.bible.read[String(o.bi)]=Array.from(set).sort((a,b)=>a-b);
-  });
-  saveBible();
+  if(!bibleReady()) return;
+  markRead(refList(draft.bible.ref),true,draft.date);
+  noteReading();
   msg.textContent='Marked read: '+r.out.map(o=>BOOKS[o.bi][0]+' '+rangeText(o.chapters)).join('; ')+(r.errs.length?'. Could not read: '+r.errs.join('; '):'');
   if(S.tab==='library'&&S.lib==='bible') renderBible();
 }
@@ -3497,6 +3906,7 @@ function renderVerses(){
 
 /* ---------- backup and restore ---------- */
 function flushAll(){
+  commitThought();
   commitDay();
   WK.commit();
   MO.commit();
@@ -3544,7 +3954,7 @@ function importDocs(list){
             if(list.cfg.key==='lessons') paintLesson(false);else paintEditor(list,false);
           }
         }
-        else if(x.coll==='progress'&&x.id==='bible') S.bible=normBible(clone(x.data));
+        else if(x.coll==='progress'&&x.id==='bible'){S.bible=normBible(clone(x.data));placeMemo={};}
         enqueue(x.coll,x.id,x.data);
       }
       n++;
@@ -4007,6 +4417,7 @@ function showRev(){
 function onDays(snap){
   const m={};
   snap.docs.forEach(d=>{const v=d.data();if(v) m[d.id]=normDay(v,d.id);});
+  placeMemo={};
   S.days=overlayOutbox('days',m,normDay);
   S.daysLoaded=true;
   if(!snap.metadata.fromCache){
@@ -4027,6 +4438,10 @@ function onDays(snap){
 function onWeeks(snap){
   const m={};
   snap.docs.forEach(d=>{const v=d.data();if(v) m[d.id]=normWeek(v,d.id);});
+  /* saved weeks have been seen once the server answers, or when this device kept a copy of them */
+  const mine=new Set(window.DSL.outbox().filter(x=>x.coll==='weeks').map(x=>x.id));
+  S.weeksSeen=S.weeksSeen||S.mode==='local'||!snap.metadata.fromCache||snap.docs.some(d=>!mine.has(d.id)&&!pending.has('weeks/'+d.id));
+  placeMemo={};
   WK.map=overlayOutbox('weeks',m,normWeek);
   WK.sync();
   renderToday();
@@ -4333,10 +4748,12 @@ function readPath(){return (S.bible&&S.bible.path)||'whole';}
 /* the reading for a week on the chosen path, as text like "Isaiah 58-59" */
 function pathText(wk){
   const p=readPath(),w=weekDoc(wk);
-  if(p==='workbook') return nz(w&&w.reading)||sharedReading(wk);
+  /* chapters carried over from last week come first; the shared workbook reading stays as it is */
+  if(p==='workbook') return [nz(w&&w.carry),nz(w&&w.reading)||sharedReading(wk)].filter(Boolean).join('; ');
   if(p==='topics') return '';
   return nz(w&&w.myReading);
 }
+
 /* the week's Meeting Workbook reading as someone in one of your groups entered it */
 function sharedReading(wk,full){
   const r=window.SLG&&window.SLG.weekly(wk);
@@ -4344,13 +4761,14 @@ function sharedReading(wk,full){
   return full?r:nz(r.text);
 }
 const PATH_NOTE={
-  whole:'Reading the whole Bible from Genesis to Revelation. Plan a week ahead; each day fills in from Today.',
+  whole:'The whole Bible at your own pace, starting wherever you like.',
   workbook:"The weekly Bible reading from the Meeting Workbook, spread over the week.",
   topics:'A few days of short readings on one topic at a time.'};
 function setPath(v){
   if(readPath()===v||!bibleReady()) return;
   S.bible.path=v;
-  saveBible();
+  saveBible({path:v});
+  S.startOpen=v==='whole'&&!refList(pathText(mondayOf(todayKey()))).length;
   afterPathChange();
 }
 function afterPathChange(){
@@ -4380,7 +4798,8 @@ function topicNext(ti){
 function pickTopic(id){
   if(!bibleReady()) return;
   S.bible.topic=id;S.bible.topicStart=todayKey();S.bible.topicDone={};
-  saveBible();
+  const none={};for(let i=0;i<10;i++) none[i]='';
+  saveBible({topic:id,topicStart:S.bible.topicStart,topicDone:none});
   afterPathChange();
 }
 /* k is the day that gets the credit: the open day on Today, the real today on Week */
@@ -4391,17 +4810,17 @@ function markTopic(i,on,k){
   const m=Object.assign({},S.bible.topicDone||{});
   if(on) m[String(i)]=k; else delete m[String(i)];
   S.bible.topicDone=m;
-  saveBible();
+  saveBible({topicDone:{[i]:on?k:''}});
   noteReading(on?null:ti.t.days[i][0]);
   const day=eff()[k];
   if(on&&!(day&&day.bible.done)) setDay(k,'bible',Object.assign({done:true},day&&nz(day.bible.ref)?{}:{ref:ti.t.days[i][0]}));
   renderPath();renderTodayChapters();
 }
-function topicRow(ti,i,idp,k){
+function topicRow(ti,i,idp,k,when){
   const d=ti.t.days[i],id=idp+i,cb=el('input',{type:'checkbox',id:id}),r=findRefs(d[0])[0];
   cb.checked=ti.done.has(i);
   cb.addEventListener('change',()=>{markTopic(i,cb.checked,k);cb.checked=topicInfo().done.has(i);});
-  return el('div',{class:'chrow'},cb,el('label',{for:id},el('span',{text:d[0]}),el('small',{class:'chsub',text:'Day '+(i+1)+' · '+d[1]})),
+  return el('div',{class:'chrow'},cb,el('label',{for:id},el('span',{text:d[0]}),el('small',{class:'chsub',text:(when||'Day '+(i+1))+' · '+d[1]})),
     r?el('a',{class:'reflink',href:refHref(r)},'Open'):null);
 }
 function topicGrid(){
@@ -4436,7 +4855,7 @@ function memorialEl(k){
 function pathSection(){
   const mem=el('input',{type:'checkbox',id:'pref-memorial'});
   mem.checked=S.bible.memorial!==false;
-  mem.onchange=()=>{S.bible.memorial=mem.checked;saveBible();renderTodayChapters();};
+  mem.onchange=()=>{S.bible.memorial=mem.checked;saveBible({memorial:mem.checked});renderTodayChapters();};
   return el('section',{class:'setsec',id:'pathSection'},el('h3',{text:'Bible reading path'}),
     pathPicker(),
     el('div',{class:'checkrow'},mem,el('label',{for:mem.id,text:'Add the Memorial Bible reading in the days before the Memorial'})),
@@ -4445,15 +4864,16 @@ function pathSection(){
 
 /* Bible reading: today's planned chapters, each with a box to tick and a link into JW Library.
    Ticking them all checks off Bible reading for the day. */
-function chapterHref(g){const p=gPos(g);return 'jwlibrary:///finder?wtlocale=E&prefer=lang&pub=nwtsty&bible='+String(p.bi+1).padStart(2,'0')+String(p.ch).padStart(3,'0')+'001';}
+function chapterHref(g,v){const p=gPos(g);return 'jwlibrary:///finder?wtlocale=E&prefer=lang&pub=nwtsty&bible='+String(p.bi+1).padStart(2,'0')+String(p.ch).padStart(3,'0')+String(v||1).padStart(3,'0');}
 function todayChapters(k){
   const wk=mondayOf(k),txt=pathText(wk);
   if(!txt) return [];
-  const day=planDays(wk,txt).find(x=>x.k===k);
+  const day=planDays(wk,txt,k<todayKey()?k:null).find(x=>x.k===k);
   return day?day.chs:[];
 }
 function renderTodayChapters(){
   renderBibleIntro();
+  renderLastTime();
   const box=$('todayCh');
   if(!box) return;
   const memo=memorialEl(draft.date);
@@ -4468,15 +4888,15 @@ function renderTodayChapters(){
   box.replaceChildren(el('p',{class:'boxlabel',text:"Today's chapters"}),
     el('div',{class:'todaych'},chs.map(g=>{
       const id='tch-'+g,cb=el('input',{type:'checkbox',id:id});
-      cb.checked=isRead(g);
+      const wk=mondayOf(draft.date);
+      cb.checked=chRead(g,wk);
       cb.addEventListener('change',()=>{
         if(!bibleReady()){cb.checked=!cb.checked;return;}
-        setChapter(g,cb.checked);
-        saveBible();
+        markRead([g],cb.checked,draft.date);
         noteReading(cb.checked?null:[g]);
-        if(chs.every(isRead)&&!draft.bible.done){
+        if(chs.every(x=>chRead(x,wk))&&!draft.bible.done){
           draft.bible.done=true;
-          if(!draft.bible.ref.trim()) draft.bible.ref=rangeLabel(chs[0],chs[chs.length-1]);
+          if(!draft.bible.ref.trim()) draft.bible.ref=seqLabel(chs);
           touchDay();paintHabits();renderProgress();renderStreaks();
         }
       });
@@ -4512,7 +4932,7 @@ function fillLater(){
     }
     if(w[k].bible&&day.bible.done&&!day.bible.ref.trim()){
       const pl=todayPlan(k);
-      if(pl&&pl.today){setDay(k,'bible',{ref:pl.today});markReadQuiet(pl.today);}
+      if(pl&&pl.today){setDay(k,'bible',{ref:pl.today});markReadQuiet(pl.today,k);}
     }
   });
 }
@@ -5021,6 +5441,7 @@ $('jumpToday').addEventListener('click',()=>goTo(todayKey()));
 $('wkVerse').href=refHref(findRefs('Proverbs 4:18')[0]);
 $('wkMonth').addEventListener('click',()=>{S.glanceMonth=null;setWeekMode('month');});
 $('wkGarden').addEventListener('click',openGarden);
+$('wkFam').addEventListener('click',()=>{S.stop='fam';renderPath(true);$('wkPanel').scrollIntoView({block:'nearest'});});
 $('wkLook').addEventListener('click',()=>{S.stop='look';S.lookQ=null;renderPath(true);$('wkPanel').scrollIntoView({block:'nearest'});});
 $('wprev').addEventListener('click',()=>goWeek(keyOf(addDays(parseKey(S.weekSel),-7))));
 $('wnext').addEventListener('click',()=>{if(S.weekSel<keyOf(addDays(parseKey(mondayOf(todayKey())),7))) goWeek(keyOf(addDays(parseKey(S.weekSel),7)));});

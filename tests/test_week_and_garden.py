@@ -71,10 +71,18 @@ class WeekAndGarden(unittest.TestCase):
         self.page.locator('[data-tab="week"]').click()
 
     def stop(self, key):
-        self.page.locator(f'[data-stop="{key}"]').click()
+        self.page.locator('#wkFam' if key == 'fam' else f'[data-stop="{key}"]').click()
 
     def button(self, name, exact=True):
         return self.page.get_by_role('button', name=name, exact=exact)
+
+    def plan(self, text):
+        """types this week's reading in the plan"""
+        fold = self.page.locator('#planFold')
+        if fold.get_attribute('open') is None:
+            fold.locator('> summary').click()
+        self.page.locator('#myReading').fill(text)
+        self.page.locator('#myReading').blur()
 
     def unfold(self):
         shut = self.page.locator('#weekForm .wcard-toggle[aria-expanded="false"]:visible')
@@ -215,10 +223,14 @@ class WeekAndGarden(unittest.TestCase):
         self.page.goto(URL)
         self.week()
         self.stop('read')
-        self.button('Genesis 2').click()
-        expect(self.page.locator('#statusText')).to_contain_text('Still loading')
+        expect(self.page.locator('#wkPanel')).to_contain_text('Loading your reading…')
+        expect(self.page.locator('.wkch')).to_have_count(0)
+        self.button('Today').click()
+        self.page.locator('#check-bible').click()
+        self.week()
         self.page.wait_for_timeout(3000)
         self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1], '39': [5, 6, 7]})
+        self.stop('read')
         self.button('Genesis 2').click()
         self.saved()
         self.assertEqual(self.doc('progress', 'bible')['read'], {'0': [1, 2], '39': [5, 6, 7]})
@@ -244,13 +256,14 @@ class WeekAndGarden(unittest.TestCase):
     def test_chapters_tick_from_week_and_count_for_today(self):
         self.week()
         self.stop('read')
-        self.button('Use this').click()
-        expect(self.page.locator('.wktitle')).to_have_text('Genesis 1-5')
+        self.plan('Genesis 1-5')
+        expect(self.page.locator('.wktitle')).to_have_text('Begin at Genesis 1')
         expect(self.page.locator('.wkopen')).to_have_attribute('href', re.compile(r'^jwlibrary:///finder.*bible=01001001$'))
         self.button('Genesis 1').click()
         self.button('Genesis 2').click()
         expect(self.button('Genesis 2')).to_have_attribute('aria-pressed', 'true')
-        expect(self.page.locator('.wkhint').first).to_contain_text('3 left')
+        expect(self.page.locator('.wktitle')).to_have_text('Pick up at Genesis 3')
+        expect(self.page.locator('.wkfrom')).to_have_text('You left off after Genesis 2')
         expect(self.page.locator('.wkopen')).to_contain_text('Genesis 3')
         self.button('Genesis 2').click()
         self.saved()
@@ -302,11 +315,11 @@ class WeekAndGarden(unittest.TestCase):
     def test_days_order_the_path_and_travel_in_a_backup(self):
         self.week()
         self.button('Choose my days').click()
-        for stop, day in (('Ministry', 'Tuesday'), ('Midweek meeting', 'Wednesday'), ('Family Worship', 'Friday'), ('Weekend meeting', 'Saturday')):
+        for stop, day in (('Ministry', 'Tuesday'), ('Midweek meeting', 'Wednesday'), ('Weekend meeting', 'Saturday')):
             self.page.get_by_role('group', name=stop + ' day').get_by_role('button', name=day).click()
         self.button('Done').click()
         order = lambda: self.page.locator('.wkstop').evaluate_all('x=>x.map(b=>b.dataset.stop)')
-        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'fam', 'we'])
+        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'we'])
         self.saved()
         self.button('Settings').click()
         self.page.get_by_text('Restore a backup', exact=True).click()
@@ -316,7 +329,7 @@ class WeekAndGarden(unittest.TestCase):
         self.assertEqual(docs['progress/garden']['day_mw'], 2)
         self.page.reload(wait_until='networkidle')
         self.week()
-        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'fam', 'we'])
+        self.assertEqual(order(), ['text', 'read', 'min', 'mw', 'we'])
 
     def test_look_back_asks_one_question_at_a_time_and_carries_on(self):
         k = self.monday(1)
@@ -358,8 +371,9 @@ class WeekAndGarden(unittest.TestCase):
         self.page.get_by_role('group', name='Midweek meeting day').get_by_role('button', name='Thursday').click()
         self.button('Done').click()
         self.stop('read')
-        self.button('Use this').click()
-        self.page.locator('.wkch').first.click()
+        # no place to pick up is guessed, and nothing can be ticked, before the saved reading is here
+        expect(self.page.locator('.wkhint').first).to_have_text('Loading your reading…')
+        expect(self.page.locator('.wkch')).to_have_count(0)
         self.button('Previous week').click()
         self.stop('text')
         self.button('Monday').click()
@@ -582,9 +596,10 @@ class WeekAndGarden(unittest.TestCase):
         self.page.wait_for_timeout(500)
         self.page.evaluate('FAKE.arrive()')
         self.page.wait_for_timeout(2500)
-        ch = self.page.evaluate('(new Date().getDay()+6)%7') + 1
-        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis {ch}')
-        self.assertEqual(self.server('progress/bible')['read'], {'0': [ch], '39': [5]})
+        # all seven chapters are shared out over the days that are left
+        n = -(-7 // (7 - self.page.evaluate('(new Date().getDay()+6)%7')))
+        self.assertEqual(self.server(f'days/{today}')['bible']['ref'], f'Genesis 1-{n}' if n > 1 else 'Genesis 1')
+        self.assertEqual(self.server('progress/bible')['read'], {'0': list(range(1, n + 1)), '39': [5]})
 
     def test_ticking_the_daily_text_early_never_fills_in_bible_reading(self):
         today, k = self.page.evaluate("new Date().toLocaleDateString('en-CA')"), self.monday()

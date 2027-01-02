@@ -218,8 +218,8 @@ class StudyWorkflows(unittest.TestCase):
         self.page.reload(wait_until='networkidle')
         self.page.get_by_role('button', name='Week', exact=True).click()
         self.page.locator('[data-stop="read"]').click()
-        expect(self.page.locator('.wktitle')).to_have_text('The last days')
-        expect(self.page.locator('.wkhint').first).to_contain_text('4 left')
+        expect(self.page.locator('.wktitle')).to_have_text('Pick up at Matthew 24:3-14')
+        expect(self.page.locator('.wkfrom')).to_have_text('The last days · you left off after 2 Timothy 3:1-5')
         self.page.get_by_role('button', name='Groups', exact=True).click()
         expect(self.page.get_by_role('button', name='Sign in or create an account')).to_be_visible()
 

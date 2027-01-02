@@ -136,11 +136,27 @@ function bed(b,i){
   if(b.on) o+='<ellipse class="gd-ring" cx="'+x+'" cy="'+(y-6)+'" rx="45" ry="26" fill="none" stroke="#FFFFFF" stroke-width="2.600" stroke-dasharray="7 7"/>';
   return o;
 }
+/* One butterfly, wings open. --fly is its colour, so the same drawing serves the path and the garden. */
+function wings(){
+  const half='<path d="M1 -2 C6 -22 27 -24 26 -12 C25 -2 14 2 1 1Z" fill="var(--fly)"/><path d="M1 0 C14 1 20 8 16 15 C11 22 3 12 1 3Z" fill="var(--fly)"/><path d="M1 0 C14 1 20 8 16 15 C11 22 3 12 1 3Z" fill="#14262B" opacity=".12"/><path d="M6 -6 C12 -15 20 -17 22 -12" stroke="#FFFFFF" stroke-width="1.600" fill="none" stroke-linecap="round" opacity=".75"/><circle cx="19" cy="-8" r="2" fill="#FFFFFF" opacity=".8"/><circle cx="11" cy="11" r="1.700" fill="#FFFFFF" opacity=".7"/>';
+  return '<g class="fly-w">'+half+'</g><g transform="scale(-1 1)"><g class="fly-w">'+half+'</g></g>'
+    +'<path d="M0 -8 V11" stroke="#3A2A12" stroke-width="2.600" stroke-linecap="round"/><path d="M0 -8 C-1 -13 -4 -15 -6 -16 M0 -8 C1 -13 4 -15 6 -16" stroke="#3A2A12" stroke-width="1.200" fill="none" stroke-linecap="round"/>';
+}
+function butterfly(){return '<svg viewBox="-30 -26 60 50" aria-hidden="true" focusable="false"><g class="fly-b">'+wings()+'</g></svg>';}
+/* Where the golden butterflies fly, newest place first. Kept clear of the name tags and the beds. */
+const FLIGHTS=[[152,338,.62],[262,318,.52],[40,372,.58],[238,268,.46],[108,292,.46],[330,374,.56],[176,250,.4],[60,214,.36],[286,392,.5],[20,300,.46],[256,206,.34],[108,384,.5],[330,236,.4],[150,182,.32]];
+const GOLD=['#F2A93B','#FFC857','#F7B84B','#FFD98A'];
+function fly(f,at){
+  const s=f.fresh||f.on?at[2]*1.300:at[2];
+  return '<g transform="translate('+at[0]+' '+at[1]+')"><g class="'+(f.fresh?'gd-rise':'')+'">'+(f.on?'<circle r="27" fill="#FFF4DA" opacity=".4"/><circle class="gd-ring" r="27" fill="none" stroke="#FFFFFF" stroke-width="2.600" stroke-dasharray="7 7"/>':'')
+    +'<g class="gd-flit" style="animation-delay:-'+(f.n*1.700%9).toFixed(1)+'s;--fly:'+GOLD[f.n%4]+'"><g transform="rotate('+((f.n*47)%44-22)+') scale('+r1(s*100)/100+')">'+wings()+'</g></g></g></g>';
+}
 /* what else has moved in, drawn only once it has been reached */
 const EXTRA={
   lilies:()=>[[262,394],[276,400],[290,392],[116,394],[102,388]].map(p=>'<g transform="translate('+p[0]+' '+p[1]+')"><path d="M0 0 v-13" stroke="#57A455" stroke-width="2"/><path d="M0 -12 C-7 -14 -7 -21 -5 -23 C-3 -21 -2 -20 0 -24 C2 -20 3 -21 5 -23 C7 -21 7 -14 0 -12Z" fill="#FFF8F0"/><path d="M0 -13 v-6" stroke="#F2A93B" stroke-width="1.600"/></g>').join(''),
   birds:()=>'<g class="sc-glide">'+bird(150,96,1)+bird(172,86,.8)+bird(132,84,.7)+'</g><g class="sc-glide" style="animation-delay:-9s">'+bird(60,140,.7)+bird(76,134,.6)+'</g>',
-  butterflies:()=>[[150,402,'#F2A93B',0],[286,374,'#C9B6EA',-3],[46,392,'#F7B7A3',-5]].map(b=>'<g transform="translate('+b[0]+' '+b[1]+')"><g class="gd-flit" style="animation-delay:'+b[3]+'s"><ellipse cx="-4" cy="-2" rx="4.600" ry="3.400" fill="'+b[2]+'" transform="rotate(28 -4 -2)"/><ellipse cx="4" cy="-2" rx="4.600" ry="3.400" fill="'+b[2]+'" transform="rotate(-28 4 -2)"/><path d="M0 -5 v8" stroke="#3B2A1A" stroke-width="1.500" stroke-linecap="round"/></g></g>').join(''),
+  /* bees working the flower beds */
+  bees:()=>[[176,408,0],[74,402,-4],[268,410,-7]].map(b=>'<g transform="translate('+b[0]+' '+b[1]+')"><g class="gd-flit" style="animation-delay:'+b[2]+'s"><ellipse cx="-1.500" cy="-4" rx="3.400" ry="2.300" fill="#FFFFFF" opacity=".85" transform="rotate(-24 -1.500 -4)"/><ellipse cx="2.600" cy="-4.200" rx="3" ry="2" fill="#FFFFFF" opacity=".7" transform="rotate(20 2.600 -4.200)"/><ellipse cx="0" cy="0" rx="5" ry="3.400" fill="#FFD98A"/><path d="M-1.600 -3.200 V3.200 M1.400 -3.200 V3.200" stroke="#3A2A12" stroke-width="1.500"/><circle cx="4.400" cy="-.4" r="1.900" fill="#3A2A12"/></g></g>').join(''),
   vines:()=>'<g transform="translate(300 334)">'+[0,1,2].map(i=>'<g transform="translate('+i*22+' '+(i*3)+')"><path d="M0 0 v-30" stroke="#8A5A2B" stroke-width="2.600"/><circle cx="-4" cy="-24" r="7" fill="#57A455"/><circle cx="5" cy="-27" r="7" fill="#3E8E41"/><circle cx="1" cy="-17" r="6.500" fill="#57A455"/><g fill="#6E4A86"><circle cx="-4" cy="-15" r="2.300"/><circle cx="0" cy="-15" r="2.300"/><circle cx="-2" cy="-11" r="2.300"/><circle cx="6" cy="-20" r="2.300"/><circle cx="9" cy="-19" r="2.300"/><circle cx="7" cy="-16" r="2.300"/></g></g>').join('')+'<path d="M-6 -30 L50 -22" stroke="#8A5A2B" stroke-width="1.800"/></g>',
   home:()=>'<g transform="translate(252 190)"><ellipse cx="0" cy="2" rx="38" ry="5" fill="#123F2A" opacity=".25"/><rect x="-27" y="-27" width="54" height="28" rx="2" fill="#FFF4DA"/><path d="M-34 -25 L0 -48 L34 -25Z" fill="#C6724C"/><path d="M14 -42 v-10 h8 v15Z" fill="#B0623F"/><rect x="-6" y="-16" width="12" height="17" rx="6" fill="#8A5A2B"/><rect class="gd-window" x="-21" y="-19" width="10" height="9" rx="1.500" fill="#BEE5F0"/><rect class="gd-window" x="11" y="-19" width="10" height="9" rx="1.500" fill="#BEE5F0"/><g class="gd-smoke" fill="#FFFFFF"><circle cx="18" cy="-57" r="3.500"/><circle cx="21" cy="-65" r="4.500"/></g></g>',
   lamb:()=>'<g transform="translate(146 356)"><ellipse cx="2" cy="1" rx="20" ry="3.500" fill="#123F2A" opacity=".25"/><path d="M-7 -6 v7 M-1 -6 v7 M7 -6 v7 M12 -6 v7" stroke="#4A4138" stroke-width="2.600" stroke-linecap="round"/><g fill="#FFFDF6"><circle cx="-7" cy="-13" r="8"/><circle cx="2" cy="-16" r="9"/><circle cx="10" cy="-12" r="8"/><circle cx="2" cy="-9" r="8"/></g><g class="gd-nod"><ellipse cx="-16" cy="-17" rx="6" ry="5" fill="#4A4138"/><ellipse cx="-12" cy="-21" rx="2" ry="4" fill="#4A4138" transform="rotate(50 -12 -21)"/><circle cx="-18" cy="-18" r="1" fill="#FFFFFF"/></g></g>',
@@ -186,12 +202,13 @@ function garden(m){
   +'<g stroke="#8CCB84" stroke-width="1.500" stroke-linecap="round" fill="none" opacity=".75">'+tufts+'</g>'
   +near.map(x=>x[1]).join('')
   +m.beds.map(bed).join('')
-  +(has('birds')?EXTRA.birds():'')+(has('butterflies')?EXTRA.butterflies():'')
+  +(has('birds')?EXTRA.birds():'')+(has('bees')?EXTRA.bees():'')
+  +(m.flies||[]).map(f=>fly(f,FLIGHTS[f.n%FLIGHTS.length])).join('')
   +'<rect class="gd-dusk" y="-160" width="390" height="640" fill="#0B1B36"/>'
   +'<g class="gd-eve gd-flies" fill="#FFE7A0">'+[[60,300],[118,380],[170,330],[232,392],[290,310],[330,372],[206,250],[88,420]].map((p,i)=>'<circle class="sc-twinkle" style="animation-delay:-'+i*.7+'s" cx="'+p[0]+'" cy="'+p[1]+'" r="2.200"/>').join('')+'</g>'
   +'</svg>';
 }
 
-const api={sunrise:sunrise,garden:garden,treeKind:treeKind,STOPS:STOPS,SPOTS:SPOTS,BEDS:BEDS,EXTRAS:Object.keys(EXTRA)};
+const api={sunrise:sunrise,garden:garden,butterfly:butterfly,FLIGHTS:FLIGHTS,treeKind:treeKind,STOPS:STOPS,SPOTS:SPOTS,BEDS:BEDS,EXTRAS:Object.keys(EXTRA)};
 if(typeof module!=='undefined'&&module.exports) module.exports=api; else root.SCENES=api;
 })(typeof window!=='undefined'?window:globalThis);
